@@ -31,6 +31,19 @@ export function resolveAnthropicModel(configured: string | undefined, fallback: 
   return value
 }
 
+/**
+ * Les modèles Claude 5.x réfléchissent par défaut (adaptive thinking) et cette
+ * réflexion est décomptée de max_tokens. On ajoute une marge pour que le
+ * budget demandé reste disponible pour la réponse visible (JSON, texte).
+ */
+export const ANTHROPIC_THINKING_HEADROOM = 8000
+/** Au-delà (~21 333), le SDK exige le streaming pour un appel non streamé. */
+const ANTHROPIC_NON_STREAMING_MAX_TOKENS = 21000
+
+export function anthropicMaxTokens(visibleTokens: number): number {
+  return Math.min(visibleTokens + ANTHROPIC_THINKING_HEADROOM, ANTHROPIC_NON_STREAMING_MAX_TOKENS)
+}
+
 export function getAiModel(tier: AiModelTier = "pro", provider: AiProvider = getAiProvider()): string {
   if (provider === "mistral") {
     if (tier === "flash") {
@@ -169,14 +182,25 @@ async function anthropicChat(prompt: string, opts: LlmChatOptions): Promise<stri
 
   const msg = await client.messages.create({
     model,
-    max_tokens: opts.maxTokens ?? 8000,
+    max_tokens: anthropicMaxTokens(opts.maxTokens ?? 8000),
+    // Tâches de rédaction/extraction simples : réflexion courte = plus rapide et moins cher.
+    output_config: { effort: "low" },
     messages: [{ role: "user", content }],
   })
 
-  return (msg.content as { type: string; text?: string }[])
+  const text = (msg.content as { type: string; text?: string }[])
     .filter(block => block.type === "text")
     .map(block => block.text || "")
     .join("")
+
+  if (msg.stop_reason === "refusal") {
+    throw new Error("L'IA a refusé de répondre à cette demande")
+  }
+  if (msg.stop_reason === "max_tokens") {
+    console.warn(`[llm] Réponse tronquée (max_tokens) sur ${model}, ${text.length} caractères reçus`)
+    if (!text.trim()) throw new Error("Réponse IA vide (limite de tokens atteinte)")
+  }
+  return text
 }
 
 function chatForProvider(provider: AiProvider, prompt: string, opts: LlmChatOptions): Promise<string> {
