@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import Anthropic from "@anthropic-ai/sdk"
 import { errorMessage, errorStatus } from "@/lib/error-message"
 import type { AttestationData } from "@/lib/types-documents"
-import { getAiModel } from "@/lib/llm"
+import { anthropicMaxTokens, getAiModel } from "@/lib/llm"
 
 /** Sortie LLM avant normalisation — forme espérée mais non garantie. */
 type AiAttestation = Partial<AttestationData> & Record<string, unknown>
@@ -148,7 +148,8 @@ Réponds UNIQUEMENT avec ce JSON (sans markdown, sans backticks) :
   try {
     msg = await callWithRetry(() => client.messages.create({
       model: MODEL,
-      max_tokens: 3500,
+      max_tokens: anthropicMaxTokens(3500),
+      output_config: { effort: "low" },
       messages: [{ role: "user", content: prompt }],
     }))
   } catch (e) {
