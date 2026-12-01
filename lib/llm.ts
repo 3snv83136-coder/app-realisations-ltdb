@@ -11,6 +11,26 @@ export function getAiProvider(): AiProvider {
   return raw === "mistral" ? "mistral" : "anthropic"
 }
 
+export const DEFAULT_ANTHROPIC_PRO_MODEL = "claude-sonnet-5-5"
+export const DEFAULT_ANTHROPIC_FLASH_MODEL = "claude-haiku-5-5"
+
+/** Modèles Claude retirés par Anthropic (renvoient 404) : générations 3.x et 4.x. */
+const RETIRED_ANTHROPIC_MODEL = /^claude-(?:3|instant|2|[a-z]+-[34](?:[-.]|$))/
+
+/**
+ * Renvoie le modèle Anthropic configuré, sauf s'il est retiré :
+ * dans ce cas on retombe sur le modèle par défaut pour éviter un 404.
+ */
+export function resolveAnthropicModel(configured: string | undefined, fallback: string): string {
+  const value = configured?.trim()
+  if (!value) return fallback
+  if (RETIRED_ANTHROPIC_MODEL.test(value)) {
+    console.warn(`[llm] Modèle "${value}" retiré, utilisation de "${fallback}". Mettez à jour la variable d'environnement.`)
+    return fallback
+  }
+  return value
+}
+
 export function getAiModel(tier: AiModelTier = "pro", provider: AiProvider = getAiProvider()): string {
   if (provider === "mistral") {
     if (tier === "flash") {
@@ -19,9 +39,12 @@ export function getAiModel(tier: AiModelTier = "pro", provider: AiProvider = get
     return process.env.AI_REPORT_MODEL || "mistral-large-latest"
   }
   if (tier === "flash") {
-    return process.env.AI_FLASH_MODEL || "claude-haiku-4-5-20251001"
+    return resolveAnthropicModel(process.env.AI_FLASH_MODEL, DEFAULT_ANTHROPIC_FLASH_MODEL)
   }
-  return process.env.ANTHROPIC_MODEL || process.env.AI_REPORT_MODEL || "claude-sonnet-4-5"
+  return resolveAnthropicModel(
+    process.env.ANTHROPIC_MODEL || process.env.AI_REPORT_MODEL,
+    DEFAULT_ANTHROPIC_PRO_MODEL,
+  )
 }
 
 function providerConfigured(provider: AiProvider): boolean {
