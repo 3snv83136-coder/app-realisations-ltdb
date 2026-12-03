@@ -121,6 +121,7 @@ export async function cancelRegisteredRelances(
       if (
         String(row.provider_id).startsWith("avis-sms:")
         || String(row.provider_id).startsWith("avis-email:")
+        || String(row.provider_id).startsWith("facture-sms:")
       ) continue
       try {
         const result = await resend.emails.cancel(row.provider_id)

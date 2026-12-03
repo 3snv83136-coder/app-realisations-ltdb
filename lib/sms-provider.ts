@@ -16,9 +16,18 @@ export function smsProviderName(): "brevo" | "twilio" | null {
   return null
 }
 
-export async function sendSms({ to, content }: { to: string; content: string }): Promise<SmsSendResult> {
+export async function sendSms({
+  to,
+  content,
+  tag = "avis-google",
+}: {
+  to: string
+  content: string
+  /** Étiquette Brevo (statistiques). */
+  tag?: string
+}): Promise<SmsSendResult> {
   if (isBrevoSmsConfigured()) {
-    const r = await sendSmsBrevo({ to, content, tag: "avis-google" })
+    const r = await sendSmsBrevo({ to, content, tag })
     if (r.ok) return { ok: true, messageId: r.messageId, provider: "brevo" }
     return { ok: false, error: r.error, disabled: r.disabled }
   }
