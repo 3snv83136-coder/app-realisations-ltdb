@@ -27,6 +27,18 @@ type GmbPostRow = {
   createTime: string
   searchUrl: string | null
   photoUrl: string | null
+  ctaType: string | null
+  ctaUrl: string | null
+}
+
+type DoublonGroupe = {
+  garder: GmbPostRow
+  supprimer: GmbPostRow[]
+}
+
+/** Le texte du post invite à cliquer « En savoir plus » (posts actuels). */
+function mentionneEnSavoirPlus(summary: string): boolean {
+  return summary.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('en savoir plus')
 }
 
 const STATE_LABEL: Record<string, string> = {
@@ -251,6 +263,8 @@ export default function GmbHub() {
             → bouton « Post GMB ».
           </p>
         ) : (
+          <>
+          <GmbDoublonsPanel onDone={loadPosts} />
           <ul className="space-y-2">
             {posts.map(p => (
               <li
@@ -270,6 +284,11 @@ export default function GmbHub() {
                     {STATE_LABEL[p.state] || p.state} · {fmtDateFR(p.createTime)}
                   </div>
                   <p className="text-sm text-slate-700 line-clamp-2 mt-0.5">{p.summary}</p>
+                  {p.ctaType === 'LEARN_MORE' && mentionneEnSavoirPlus(p.summary) && (
+                    <span className="inline-block mt-1 text-[10px] font-bold uppercase tracking-wide text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
+                      En savoir plus
+                    </span>
+                  )}
                   {p.searchUrl && (
                     <a
                       href={p.searchUrl}
@@ -284,8 +303,127 @@ export default function GmbHub() {
               </li>
             ))}
           </ul>
+          </>
         )}
       </section>
+    </div>
+  )
+}
+
+/** Détecte les posts en double et supprime ceux qui n'ont pas « En savoir plus ». */
+function GmbDoublonsPanel({ onDone }: { onDone: () => Promise<void> }) {
+  const [groupes, setGroupes] = useState<DoublonGroupe[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [info, setInfo] = useState('')
+
+  async function rechercher() {
+    setBusy(true); setError(''); setInfo('')
+    try {
+      const res = await fetch('/api/gmb/doublons', { cache: 'no-store' })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      setGroupes(data.groupes || [])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function supprimer() {
+    if (!groupes) return
+    const names = groupes.flatMap(g => g.supprimer.map(p => p.name))
+    if (names.length === 0) return
+    if (!confirm(`Supprimer définitivement ${names.length} post${names.length > 1 ? 's' : ''} sur Google ? Les posts « En savoir plus » sont gardés.`)) return
+    setBusy(true); setError(''); setInfo('')
+    try {
+      const res = await fetch('/api/gmb/doublons', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ names }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      const n = (data.supprimes || []).length
+      setInfo(`${n} doublon${n > 1 ? 's' : ''} supprimé${n > 1 ? 's' : ''}.`)
+      if ((data.erreurs || []).length > 0) setError((data.erreurs as string[]).join(' · '))
+      setGroupes(null)
+      await onDone()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const aSupprimer = groupes?.reduce((n, g) => n + g.supprimer.length, 0) ?? 0
+
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <p className="text-sm text-amber-900">
+          Posts en double : on garde celui marqué « En savoir plus », on supprime l&apos;autre.
+        </p>
+        <button
+          type="button"
+          onClick={() => void rechercher()}
+          disabled={busy}
+          className="shrink-0 text-sm font-bold bg-white border border-amber-300 text-amber-900 rounded-lg px-3 py-2 hover:bg-amber-100 disabled:opacity-50"
+        >
+          {busy && !groupes ? 'Recherche…' : 'Rechercher les doublons'}
+        </button>
+      </div>
+
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      {info && <p className="text-sm text-emerald-700 font-semibold">{info}</p>}
+
+      {groupes && groupes.length === 0 && (
+        <p className="text-sm text-emerald-700 font-semibold">Aucun doublon trouvé.</p>
+      )}
+
+      {groupes && groupes.length > 0 && (
+        <>
+          <ul className="space-y-2">
+            {groupes.map(g => (
+              <li key={g.garder.name} className="bg-white border border-slate-200 rounded-lg p-2.5 space-y-1.5 text-sm">
+                <DoublonLigne post={g.garder} action="garder" />
+                {g.supprimer.map(p => <DoublonLigne key={p.name} post={p} action="supprimer" />)}
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => void supprimer()}
+            disabled={busy || aSupprimer === 0}
+            className="w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white font-bold text-sm rounded-xl px-4 py-2.5 disabled:opacity-50"
+          >
+            {busy ? 'Suppression…' : `Supprimer ${aSupprimer} doublon${aSupprimer > 1 ? 's' : ''}`}
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function DoublonLigne({ post, action }: { post: GmbPostRow; action: 'garder' | 'supprimer' }) {
+  const garder = action === 'garder'
+  return (
+    <div className="flex items-start gap-2">
+      <span className={`shrink-0 text-[10px] font-bold uppercase rounded-full px-2 py-0.5 border ${
+        garder
+          ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+          : 'text-red-700 bg-red-50 border-red-200'
+      }`}>
+        {garder ? 'Gardé' : 'Supprimé'}
+      </span>
+      <div className="min-w-0">
+        <div className="text-[11px] text-slate-400">
+          {fmtDateFR(post.createTime)}
+          {post.ctaType === 'LEARN_MORE' && mentionneEnSavoirPlus(post.summary) ? ' · En savoir plus' : ''}
+        </div>
+        <p className="text-slate-700 line-clamp-2">{post.summary}</p>
+      </div>
     </div>
   )
 }

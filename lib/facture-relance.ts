@@ -4,6 +4,8 @@ import { escapeHtml, getResendFromEmail, getResendRecipient } from "@/lib/email-
 import { fmtEUR } from "@/lib/format"
 import { getTelPrincipal } from "@/lib/parametres"
 import { getSupabaseOrNull } from "@/lib/supabase"
+import { cancelRegisteredRelances } from "@/lib/relances-registry"
+import { FACTURE_SMS_SOURCE_TYPE } from "@/lib/facture-sms-relance-modes"
 import type { FacturePayload, FacturePayloadMeta } from "@/lib/types-documents"
 import {
   JOURS_RELANCE_FACTURE,
@@ -91,6 +93,7 @@ export async function annulerRelancesFacture(documentId: string): Promise<number
  */
 export async function marquerFacturePayee(documentId: string): Promise<number> {
   const canceled = await annulerRelancesFacture(documentId)
+  await cancelRegisteredRelances(FACTURE_SMS_SOURCE_TYPE, documentId)
   const sb = getSupabaseOrNull()
   if (sb) {
     await sb

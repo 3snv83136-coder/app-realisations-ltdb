@@ -151,8 +151,8 @@ export async function stopRelances(
     const group = data.groups.find(g => g.clientKey === target.clientKey)
     items = group?.items ?? []
   } else {
-    const found = data.groups.flatMap(g => g.items).find(i => i.kind === target.kind && i.id === target.id)
-    if (found) items = [found]
+    // Une facture peut avoir à la fois des relances mail et des relances SMS.
+    items = data.groups.flatMap(g => g.items).filter(i => i.kind === target.kind && i.id === target.id)
   }
 
   let stopped = 0

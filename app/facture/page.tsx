@@ -16,6 +16,7 @@ import {
 import { errorMessage } from "@/lib/error-message"
 import type { FacturePayload } from "@/lib/types-documents"
 import FacturesImpayees from "@/components/FacturesImpayees"
+import FactureSmsRelanceButton from "@/components/FactureSmsRelanceButton"
 
 const DocumentDownloadButton = dynamic(() => import("@/components/DocumentDownloadButton"), { ssr: false })
 const ResendEmailButton = dynamic(() => import("@/components/ResendEmailButton"), { ssr: false })
@@ -611,6 +612,13 @@ export default function FactureConsolePage() {
                                 <EnvelopeIcon className="w-3.5 h-3.5" />
                                 <span>Relancer</span>
                               </button>
+                            )}
+                            {canRelancer && (
+                              <FactureSmsRelanceButton
+                                documentId={f.id}
+                                numero={f.numero}
+                                clientNom={f.client_nom}
+                              />
                             )}
                             <DocumentDownloadButton doc={f} />
                             <ResendEmailButton doc={f} />

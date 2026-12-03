@@ -21,6 +21,10 @@
     {
       "path": "/api/cron/annuler-relances-factures-payees",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/facture-sms-relances",
+      "schedule": "15 * * * *"
     }
   ],
   "functions": {
@@ -47,6 +51,9 @@
       "maxDuration": 120
     },
     "app/api/notify-rapport-facture/route.ts": {
+      "maxDuration": 120
+    },
+    "app/api/cron/facture-sms-relances/route.ts": {
       "maxDuration": 120
     }
   }

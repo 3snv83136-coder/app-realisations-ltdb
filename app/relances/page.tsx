@@ -4,8 +4,12 @@ import AppTabs from "@/components/AppTabs"
 import RelancesHubPanel from "@/components/RelancesHubPanel"
 import RelanceAvisGooglePanel from "@/components/RelanceAvisGooglePanel"
 import Link from "next/link"
+import { useState } from "react"
+import FactureSmsRelancesPanel from "@/components/FactureSmsRelancesPanel"
 
 export default function RelancesPage() {
+  // Remonte le centre de contrôle après un lancement / arrêt de SMS facture.
+  const [hubKey, setHubKey] = useState(0)
   return (
     <div className="min-h-screen bg-slate-100">
       <AppTabs />
@@ -22,7 +26,8 @@ export default function RelancesPage() {
           </p>
         </header>
         <RelanceAvisGooglePanel />
-        <RelancesHubPanel />
+        <FactureSmsRelancesPanel onChange={() => setHubKey(k => k + 1)} />
+        <RelancesHubPanel key={hubKey} />
       </main>
     </div>
   )

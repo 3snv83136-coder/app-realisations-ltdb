@@ -256,43 +256,79 @@ export type GmbPost = {
   createTime: string
   searchUrl: string | null
   photoUrl: string | null
+  /** URL d'origine de la photo (celle envoyée à Google), si renvoyée. */
+  photoSourceUrl: string | null
   ctaUrl: string | null
+  /** Type du bouton (LEARN_MORE = « En savoir plus »). */
+  ctaType: string | null
 }
 
-/** Liste les posts publiés sur la fiche Google Business (API v4 `localPosts.list`). */
+type RawLocalPost = {
+  name?: string
+  summary?: string
+  state?: string
+  createTime?: string
+  searchUrl?: string
+  callToAction?: { actionType?: string; url?: string }
+  media?: Array<{ googleUrl?: string; sourceUrl?: string }>
+}
+
+/** Liste tous les posts publiés sur la fiche Google Business (API v4 `localPosts.list`). */
 export async function listGmbPosts(): Promise<GmbPost[]> {
   const location = (await getParametre("GMB_LOCATION", "")).trim()
   if (!location) {
     throw new Error("parametres.GMB_LOCATION non défini — récupère la fiche via /api/gmb/locations")
   }
   const token = await getAccessToken()
-  const res = await fetch(
-    `https://mybusiness.googleapis.com/v4/${location}/localPosts?pageSize=100`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  )
-  if (!res.ok) {
-    throw new Error(
-      `Liste des posts GMB : HTTP ${res.status} — ${(await res.text()).slice(0, 300)}`,
+  const raw: RawLocalPost[] = []
+  let pageToken = ""
+  for (let page = 0; page < 20; page++) {
+    const params = new URLSearchParams({ pageSize: "100" })
+    if (pageToken) params.set("pageToken", pageToken)
+    const res = await fetch(
+      `https://mybusiness.googleapis.com/v4/${location}/localPosts?${params}`,
+      { headers: { Authorization: `Bearer ${token}` } },
     )
+    if (!res.ok) {
+      throw new Error(
+        `Liste des posts GMB : HTTP ${res.status} — ${(await res.text()).slice(0, 300)}`,
+      )
+    }
+    const json = (await res.json()) as { localPosts?: RawLocalPost[]; nextPageToken?: string }
+    raw.push(...(json.localPosts || []))
+    pageToken = json.nextPageToken || ""
+    if (!pageToken) break
   }
-  const json = (await res.json()) as {
-    localPosts?: Array<{
-      name?: string
-      summary?: string
-      state?: string
-      createTime?: string
-      searchUrl?: string
-      callToAction?: { url?: string }
-      media?: Array<{ googleUrl?: string; sourceUrl?: string }>
-    }>
-  }
-  return (json.localPosts || []).map(p => ({
+  return raw.map(p => ({
     name: p.name || "",
     summary: p.summary || "",
     state: p.state || "",
     createTime: p.createTime || "",
     searchUrl: p.searchUrl || null,
     photoUrl: p.media?.[0]?.googleUrl || p.media?.[0]?.sourceUrl || null,
+    photoSourceUrl: p.media?.[0]?.sourceUrl || null,
     ctaUrl: p.callToAction?.url || null,
+    ctaType: p.callToAction?.actionType || null,
   }))
+}
+
+/**
+ * Supprime un post de la fiche (API v4 `localPosts.delete`). Définitif.
+ * Refuse tout post qui n'appartient pas à la fiche configurée.
+ */
+export async function deleteGmbPost(name: string): Promise<void> {
+  const location = (await getParametre("GMB_LOCATION", "")).trim()
+  if (!location) throw new Error("parametres.GMB_LOCATION non défini")
+  const clean = name.trim()
+  if (!clean.startsWith(`${location}/localPosts/`) || /[?#]|\.\./.test(clean)) {
+    throw new Error("Ce post n'appartient pas à la fiche Google configurée")
+  }
+  const token = await getAccessToken()
+  const res = await fetch(`https://mybusiness.googleapis.com/v4/${clean}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`Suppression du post GMB : HTTP ${res.status} — ${(await res.text()).slice(0, 300)}`)
+  }
 }
