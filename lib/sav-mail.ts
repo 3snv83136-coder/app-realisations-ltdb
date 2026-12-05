@@ -4,6 +4,8 @@ import { getTelPrincipal } from "@/lib/parametres"
 import { sendOwnerConfirmation } from "@/lib/owner-confirmation"
 import { fetchPdfAsBase64Robust, isValidPdfBase64 } from "@/lib/supabase-pdf-fetch"
 import { SAV_MENTION_GARANTIE } from "@/lib/retour-sav"
+import { planifierAvisRelances } from "@/lib/avis-relance"
+import { getGoogleReviewUrl } from "@/lib/review-url"
 
 export type RetourSavMailCtx = {
   clientNom: string
@@ -113,6 +115,9 @@ export type SendRetourSavResult =
       owner_confirmation_warning?: string
       attachments: { rapport: boolean; facture: false }
       retour_sav: true
+      avis_sms_planifies?: number
+      followUp_ids?: string[]
+      avis_relance_warnings?: string[]
     }
 
 /**
@@ -126,6 +131,8 @@ export async function sendRetourSavMail(opts: {
   clientNom: string
   ccEmail?: string
   forceResend?: boolean
+  /** URL publique de l'app (liens « ne plus recevoir » des relances avis). */
+  baseUrl: string
 }): Promise<SendRetourSavResult> {
   const { sb, interventionId, clientEmail, clientNom } = opts
   const ccEmail = (opts.ccEmail || "").trim()
@@ -135,7 +142,7 @@ export async function sendRetourSavMail(opts: {
 
   const { data: interv, error } = await sb
     .from("interventions")
-    .select("id, reference, ville, date_realisee, date_prevue, technicien_id, pdf_rapport_url, rapport_json, mail_envoye_at")
+    .select("id, reference, ville, date_realisee, date_prevue, technicien_id, client_id, pdf_rapport_url, rapport_json, mail_envoye_at")
     .eq("id", interventionId)
     .single()
   if (error || !interv) return { ok: false, status: 404, error: "Intervention introuvable" }
@@ -209,6 +216,41 @@ export async function sendRetourSavMail(opts: {
     messageId: sent.data?.id,
   })
 
+  // Relances avis Google (même plan qu'une intervention classique), ancrées
+  // sur l'instant d'envoi. Best-effort : n'empêche jamais l'envoi du rapport.
+  let followUpIds: string[] = []
+  let smsPlanned = 0
+  const avisWarnings: string[] = []
+  try {
+    let clientPhone = ""
+    if (interv.client_id) {
+      const { data: cl } = await sb.from("clients").select("telephone").eq("id", interv.client_id).maybeSingle()
+      clientPhone = (cl?.telephone as string) || ""
+    }
+    const rel = await planifierAvisRelances({
+      interventionId,
+      baseUrl: opts.baseUrl,
+      resend,
+      fromEmail,
+      recipient,
+      clientPhone,
+      clientNom,
+      clientId: (interv.client_id as string) || null,
+      technicienNom,
+      ville,
+      reviewUrl: await getGoogleReviewUrl(),
+      tel,
+      signSecret: process.env.REVIEW_STOP_SECRET || process.env.NEXTAUTH_SECRET || process.env.RESEND_API_KEY || "",
+      anchorAt: new Date().toISOString(),
+    })
+    followUpIds = rel.emailIds
+    smsPlanned = rel.smsPlanned
+    avisWarnings.push(...rel.errors)
+  } catch (e) {
+    console.error("[sav-mail] relances avis Google", e)
+    avisWarnings.push(e instanceof Error ? e.message : String(e))
+  }
+
   const { error: updErr } = await sb
     .from("interventions")
     .update({ mail_envoye_at: new Date().toISOString(), terrain_step: 9, statut: "terminee" })
@@ -229,5 +271,8 @@ export async function sendRetourSavMail(opts: {
     ...(owner.error ? { owner_confirmation_warning: owner.error } : {}),
     attachments: { rapport: true, facture: false },
     retour_sav: true,
+    followUp_ids: followUpIds,
+    avis_sms_planifies: smsPlanned,
+    ...(avisWarnings.length ? { avis_relance_warnings: avisWarnings } : {}),
   }
 }

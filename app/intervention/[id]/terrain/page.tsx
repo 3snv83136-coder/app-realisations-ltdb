@@ -2309,6 +2309,9 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
           <div className="text-sm text-slate-700 space-y-1 pt-2">
             <div>🔁 Rapport de retour SAV (PDF) — mail intitulé « Retour SAV »</div>
             <div className="text-xs text-slate-500 pt-1">Sous garantie : pas de facture ni de relance de paiement.</div>
+            <div className="text-xs text-slate-500">
+              Avis Google : mêmes relances qu&apos;une intervention classique, planifiées à l&apos;envoi du mail.
+            </div>
           </div>
         ) : (
           <div className="text-sm text-slate-700 space-y-1 pt-2">

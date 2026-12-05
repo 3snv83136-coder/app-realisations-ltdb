@@ -119,6 +119,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       clientNom: nom,
       ccEmail: body.ccEmail,
       forceResend: !!body.forceResend,
+      baseUrl: getBaseUrl(req),
     })
     if (!sav.ok) return NextResponse.json({ error: sav.error }, { status: sav.status })
     return NextResponse.json(sav)
