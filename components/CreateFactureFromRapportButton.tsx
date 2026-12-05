@@ -1,4 +1,5 @@
 'use client'
+import type { DonneurOrdreInfo } from "@/lib/donneur-ordre"
 import React from "react"
 import { useRouter } from "next/navigation"
 import type { RapportData } from "./RealisationPDF"
@@ -15,6 +16,7 @@ export interface CreateFactureFromRapportSource {
   type_intervention?: string | null
   date_intervention?: string | null
   reference?: string | null
+  donneur_ordre?: DonneurOrdreInfo | null
 }
 
 export default function CreateFactureFromRapportButton({

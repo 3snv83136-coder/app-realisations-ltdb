@@ -200,3 +200,136 @@ export function buildRapportFactureHtml(ctx: RapportFactureMessageCtx): string {
 </body>
 </html>`
 }
+
+/* ─── Version syndic / prestataire de service : professionnelle et directe ─── */
+
+export type RapportFactureProCtx = {
+  donneurType: "syndic" | "prestataire"
+  donneurNom: string
+  clientFinalNom?: string | null
+  adresseIntervention: string
+  referenceOrdre?: string | null
+  typeIntervention: string
+  technicienNom: string
+  dateIntervention: string
+  reference: string
+  factureNumero: string
+  totalTTC: number | null
+  echeance?: string | null
+  factureReglee?: boolean
+  tel: string
+  accordJoint?: boolean
+  attestationJointe?: boolean
+  attestationNumero?: string | null
+}
+
+/** Objet du mail : lieu + n° d'ordre de service d'abord, pour le classement côté syndic. */
+export function buildRapportFactureProSubject(ctx: RapportFactureProCtx): string {
+  const parts = [
+    ctx.referenceOrdre
+      ? (/^os\b/i.test(ctx.referenceOrdre) ? ctx.referenceOrdre : `OS ${ctx.referenceOrdre}`)
+      : "",
+    ctx.adresseIntervention,
+    `Rapport${ctx.factureNumero ? ` et facture ${ctx.factureNumero}` : " et facture"}`,
+  ].filter(Boolean)
+  return parts.join(" — ")
+}
+
+function proRow(label: string, value: string, strong = false): string {
+  if (!value) return ""
+  return `<tr>
+    <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;color:#64748b;width:42%;vertical-align:top;">${label}</td>
+    <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:14px;color:#0f172a;${strong ? "font-weight:bold;" : ""}vertical-align:top;">${value}</td>
+  </tr>`
+}
+
+export function buildRapportFactureProHtml(ctx: RapportFactureProCtx): string {
+  const esc = (v: string | null | undefined) => escapeHtml(v || "")
+  const di = esc(formatDateFr(ctx.dateIntervention) || ctx.dateIntervention)
+  const ttc = typeof ctx.totalTTC === "number" ? fmtEUR(ctx.totalTTC) : ""
+  const tel = esc(ctx.tel)
+  const telHref = ctx.tel.replace(/\s+/g, "")
+  const ordre = ctx.referenceOrdre ? ` n° <strong>${esc(ctx.referenceOrdre)}</strong>` : ""
+  const echeance = ctx.factureReglee ? "Réglée" : (formatDateFr(ctx.echeance || "") || "À réception")
+
+  const pieces = [
+    `Rapport d'intervention (réf. ${esc(ctx.reference)})`,
+    `Facture${ctx.factureNumero ? ` ${esc(ctx.factureNumero)}` : ""}`,
+    ...(ctx.accordJoint ? ["Accord signé sur place"] : []),
+    ...(ctx.attestationJointe ? [`Attestation${ctx.attestationNumero ? ` ${esc(ctx.attestationNumero)}` : ""}`] : []),
+  ]
+
+  const recap = [
+    proRow("Lieu d'intervention", esc(ctx.adresseIntervention), true),
+    proRow("Occupant / client", esc(ctx.clientFinalNom)),
+    proRow("Date", di),
+    proRow("Prestation", esc(ctx.typeIntervention)),
+    proRow("Technicien", esc(ctx.technicienNom)),
+    proRow("N° ordre de service", esc(ctx.referenceOrdre), true),
+    proRow("Réf. dossier", esc(ctx.reference)),
+    proRow("Montant TTC", ttc, true),
+    proRow("Échéance", esc(echeance)),
+  ].join("")
+
+  return `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rapport d'intervention et facture</title>
+</head>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 12px;">
+<tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
+<tr>
+  <td style="background:#0e2a52;padding:18px 24px;">
+    <p style="margin:0;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#f5c542;font-weight:bold;">Les Techniciens du Débouchage</p>
+    <p style="margin:6px 0 0;font-size:18px;line-height:1.3;color:#ffffff;font-weight:bold;">Rapport d'intervention et facture</p>
+  </td>
+</tr>
+<tr><td style="height:4px;background:#c0392b;font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr>
+  <td style="padding:24px 24px 8px;color:#0f172a;">
+    <p style="margin:0 0 12px;font-size:15px;line-height:1.5;">Madame, Monsieur,</p>
+    <p style="margin:0 0 18px;font-size:15px;line-height:1.55;color:#334155;">
+      Veuillez trouver ci-joint le rapport d'intervention et la facture correspondant ${ctx.referenceOrdre ? `à l'ordre de service${ordre}` : `à notre intervention du ${di}`}
+      pour ${ctx.donneurType === "syndic" ? "la copropriété" : "votre client"} situé${ctx.donneurType === "syndic" ? "e" : ""} <strong>${esc(ctx.adresseIntervention)}</strong>.
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;border-radius:8px;border-collapse:separate;overflow:hidden;">
+      ${recap}
+    </table>
+    <p style="margin:18px 0 6px;font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;font-weight:bold;">Pièces jointes</p>
+    <ul style="margin:0;padding:0 0 0 18px;font-size:14px;line-height:1.7;color:#334155;">
+      ${pieces.map((p) => `<li>${p}</li>`).join("")}
+    </ul>
+    <p style="margin:18px 0 0;font-size:14px;line-height:1.55;color:#334155;">
+      ${ctx.factureReglee
+        ? "La facture est déjà réglée : elle vous est transmise pour vos dossiers."
+        : "Règlement par virement aux coordonnées bancaires indiquées sur la facture, en rappelant son numéro en référence."}
+      Le rapport détaille la prestation, les anomalies constatées, les consignes et les éventuelles réserves.
+    </p>
+  </td>
+</tr>
+<tr>
+  <td style="padding:8px 24px 22px;">
+    <p style="margin:16px 0 0;font-size:14px;line-height:1.55;color:#475569;">
+      Nous restons à votre disposition pour toute question.<br><br>
+      Cordialement,<br>
+      <strong style="color:#0e2a52;">${esc(ctx.technicienNom)}</strong><br>
+      Les Techniciens du Débouchage<br>
+      <a href="tel:${telHref}" style="color:#c0392b;font-weight:bold;text-decoration:none;">${tel}</a>
+    </p>
+  </td>
+</tr>
+<tr>
+  <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:12px 20px;text-align:center;">
+    <p style="margin:0;font-size:11px;color:#94a3b8;">Les Techniciens du Débouchage · lestechniciensdudebouchage.fr</p>
+  </td>
+</tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>`
+}

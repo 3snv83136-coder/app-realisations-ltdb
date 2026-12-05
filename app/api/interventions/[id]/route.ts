@@ -1,3 +1,4 @@
+import { cleanReferenceOrdre, parseDonneurOrdreType } from '@/lib/donneur-ordre'
 import { NextRequest, NextResponse } from "next/server"
 import { getSessionUser, assertInterventionAccess, requireInterventionAccess } from "@/lib/intervention-access"
 import {
@@ -38,6 +39,8 @@ const UPDATABLE = new Set([
   'client_final_nom',
   'motif_annulation',
   'retour_sav',
+  'donneur_ordre_type',
+  'reference_ordre',
 ])
 
 const ALLOWED_STATUTS = new Set(['planifiee', 'en_cours', 'terminee', 'annulee'])
@@ -210,6 +213,15 @@ export async function PUT(req: NextRequest, { params }: Params) {
     update.motif_annulation = cleanMotifAnnulation(update.motif_annulation)
   }
 
+  if ('donneur_ordre_type' in update) {
+    update.donneur_ordre_type = parseDonneurOrdreType(update.donneur_ordre_type)
+    // Repassé en particulier : le n° d'ordre de service n'a plus de sens.
+    if (!update.donneur_ordre_type) update.reference_ordre = null
+  }
+  if ('reference_ordre' in update && update.reference_ordre !== null) {
+    update.reference_ordre = cleanReferenceOrdre(update.reference_ordre)
+  }
+
   // Annulation : motif obligatoire + horodatage. Sortie de l'annulation
   // (réactivation) : on efface motif et date pour ne pas fausser les stats.
   if (update.statut === 'annulee') {
@@ -287,6 +299,12 @@ export async function PUT(req: NextRequest, { params }: Params) {
       .single()
     data = retry.data
     error = retry.error
+  }
+
+  if (error && /donneur_ordre_type|reference_ordre/.test(error.message || '')) {
+    return NextResponse.json({
+      error: "Colonnes syndic/prestataire absentes : appliquer la migration 037_donneur_ordre_syndic_prestataire.sql",
+    }, { status: 500 })
   }
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

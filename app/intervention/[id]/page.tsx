@@ -1,4 +1,5 @@
 'use client'
+import { donneurOrdreFromIntervention, donneurOrdreLabel, parseDonneurOrdreType, type DonneurOrdreType } from '@/lib/donneur-ordre'
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -80,6 +81,8 @@ type InterventionDetail = {
   motif_annulation?: string | null
   annulee_at?: string | null
   retour_sav?: boolean | null
+  donneur_ordre_type?: string | null
+  reference_ordre?: string | null
   video_urls: Partial<Record<'vertical' | 'horizontal' | 'square', string>> | null
   video_status: 'idle' | 'rendering' | 'ready' | 'failed' | 'uploading' | 'published' | null
   video_error: string | null
@@ -442,6 +445,30 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
     }
   }
 
+  async function saveDonneurOrdre(patch: { donneur_ordre_type?: DonneurOrdreType | null; reference_ordre?: string | null }) {
+    if (!intervention) return
+    setError(''); setActionMsg('')
+    try {
+      const res = await fetch(`/api/interventions/${intervention.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      setIntervention(data.intervention)
+      if ('donneur_ordre_type' in patch) {
+        setActionMsg(patch.donneur_ordre_type
+          ? `Intervention commandée par un ${donneurOrdreLabel(patch.donneur_ordre_type).toLowerCase()}`
+          : 'Repassée en client particulier')
+      } else {
+        setActionMsg("N° d'ordre de service enregistré")
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   async function toggleRetourSav(value: boolean) {
     if (!intervention) return
     setError(''); setActionMsg('')
@@ -532,6 +559,8 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
     )
   }
 
+  const donneurOrdreType = parseDonneurOrdreType(intervention.donneur_ordre_type)
+
   const adresseComplete = [
     intervention.adresse_chantier,
     [intervention.code_postal, intervention.ville].filter(Boolean).join(' '),
@@ -550,6 +579,11 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
               <span className="font-black text-base sm:text-lg leading-tight">{intervention.type_intervention || 'Intervention'}</span>
               {intervention.urgence && <span className="text-[10px] font-bold bg-red-500 px-2 py-0.5 rounded-full">🚨 URG</span>}
               {intervention.retour_sav && <span className="text-[10px] font-bold bg-violet-500 px-2 py-0.5 rounded-full">🔁 SAV</span>}
+              {donneurOrdreType && (
+                <span className="text-[10px] font-bold bg-sky-500 px-2 py-0.5 rounded-full">
+                  {donneurOrdreType === 'syndic' ? '🏢 SYNDIC' : '🤝 PRESTATAIRE'}
+                </span>
+              )}
             </div>
             <div className="text-[11px] opacity-70 truncate">
               {intervention.reference || intervention.id.slice(0, 8)}
@@ -754,6 +788,59 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
               <span className="block text-xs text-slate-500">À cocher si on retourne chez ce client en SAV (compté dans les statistiques)</span>
             </span>
           </label>
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <div>
+              <span className="text-sm font-bold text-[#0e2a52]">Intervention commandée par</span>
+              <span className="block text-xs text-slate-500">
+                Syndic ou prestataire : facture avec l&apos;adresse d&apos;intervention en gros, rapport technique et mail pro.
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {([
+                { key: null, label: '👤 Particulier' },
+                { key: 'syndic', label: '🏢 Syndic' },
+                { key: 'prestataire', label: '🤝 Prestataire' },
+              ] as { key: DonneurOrdreType | null; label: string }[]).map(opt => {
+                const on = donneurOrdreType === opt.key
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={on}
+                    onClick={() => saveDonneurOrdre({ donneur_ordre_type: opt.key })}
+                    className={`p-2 rounded-lg border-2 text-xs sm:text-sm font-bold transition ${
+                      on ? 'border-sky-600 bg-sky-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-sky-400'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+            {donneurOrdreType && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+                <div className="bg-sky-50 border border-sky-200 rounded-lg p-2">
+                  <div className="text-[10px] uppercase tracking-wider text-sky-800 font-bold">Client sur place</div>
+                  <div className="font-semibold text-slate-800">{intervention.client_final_nom || '⚠ À renseigner (Modifier)'}</div>
+                </div>
+                <label className="block">
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">N° ordre de service / bon de commande</span>
+                  <input
+                    key={intervention.reference_ordre || ''}
+                    defaultValue={intervention.reference_ordre || ''}
+                    maxLength={80}
+                    placeholder="Facultatif"
+                    onBlur={e => {
+                      const v = e.target.value.trim()
+                      if (v !== (intervention.reference_ordre || '')) saveDonneurOrdre({ reference_ordre: v || null })
+                    }}
+                    className="w-full border-2 border-slate-200 focus:border-sky-500 outline-none rounded-lg px-3 py-1.5 mt-0.5 text-sm"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
           {intervention.rapport_json && Object.keys(intervention.rapport_json || {}).length > 0 && (
             <div className="pt-2 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
               <div>
@@ -775,6 +862,7 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
                     type_intervention: intervention.type_intervention || null,
                     date_intervention: intervention.date_realisee || intervention.date_prevue || null,
                     reference: intervention.reference || null,
+                    donneur_ordre: donneurOrdreFromIntervention(intervention),
                   }}
                 />
                 <InterventionRapportDownloadButton
@@ -795,6 +883,9 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
                     client_ville: client?.ville || null,
                     technicien_nom: technicien?.nom || null,
                     retour_sav: !!intervention.retour_sav,
+                    donneur_ordre_type: intervention.donneur_ordre_type ?? null,
+                    reference_ordre: intervention.reference_ordre ?? null,
+                    client_final_nom: intervention.client_final_nom,
                   }}
                 />
               </div>
@@ -826,6 +917,7 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
                 type_intervention: intervention.type_intervention || null,
                 date_intervention: intervention.date_realisee || intervention.date_prevue || null,
                 reference: intervention.reference || null,
+                donneur_ordre: donneurOrdreFromIntervention(intervention),
               })
               sessionStorage.setItem('ltdb_devis_to_facture', JSON.stringify(payload))
               router.push('/facture/nouvelle')
