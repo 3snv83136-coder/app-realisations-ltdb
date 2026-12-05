@@ -3,8 +3,25 @@ import { getSupabaseOrNull } from "@/lib/supabase"
 
 export const dynamic = 'force-dynamic'
 
-/** Colonnes utilisées par l'autocomplete (sans siret : migration compta pas toujours appliquée). */
-const CLIENT_LIST_COLUMNS = 'id, nom, email, telephone, adresse, code_postal, ville'
+/** Colonnes utilisées par l'autocomplete. */
+const CLIENT_BASE_COLUMNS = 'id, nom, email, telephone, adresse, code_postal, ville'
+const CLIENT_LIST_COLUMNS = `${CLIENT_BASE_COLUMNS}, siret`
+
+/** Colonne siret absente (migration 001 non appliquée sur une base) → repli sans siret. */
+function isMissingSiretError(message: string | undefined): boolean {
+  return /siret/i.test(message || '')
+}
+
+type ClientRow = {
+  id: string
+  nom: string
+  email: string | null
+  telephone: string | null
+  adresse: string | null
+  code_postal: string | null
+  ville: string | null
+  siret?: string | null
+}
 
 export async function GET(req: NextRequest) {
   const sb = getSupabaseOrNull()
@@ -28,12 +45,17 @@ export async function GET(req: NextRequest) {
     if (queryDigits.length < 6) {
       return NextResponse.json({ clients: [] })
     }
-    const { data: candidates, error: candErr } = await sb
+    const loadCandidates = (cols: string) => sb
       .from('clients')
-      .select(CLIENT_LIST_COLUMNS)
+      .select(cols)
       .not('telephone', 'is', null)
       .order('nom', { ascending: true })
       .range(0, 999)
+      .returns<ClientRow[]>()
+    let { data: candidates, error: candErr } = await loadCandidates(CLIENT_LIST_COLUMNS)
+    if (candErr && isMissingSiretError(candErr.message)) {
+      ;({ data: candidates, error: candErr } = await loadCandidates(CLIENT_BASE_COLUMNS))
+    }
     if (candErr) {
       return NextResponse.json({ error: candErr.message, clients: [] }, { status: 500 })
     }
@@ -51,21 +73,34 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ clients: matches.slice(0, limit) })
   }
 
-  let query = sb
-    .from('clients')
-    .select(CLIENT_LIST_COLUMNS)
-    .order('nom', { ascending: true })
-    .range(0, limit - 1)
+  const buildQuery = (cols: string, withSiret: boolean) => {
+    let query = sb
+      .from('clients')
+      .select(cols)
+      .order('nom', { ascending: true })
+      .range(0, limit - 1)
 
-  if (q) {
-    // Recherche dans nom, email, ville ou téléphone (insensible à la casse)
-    const safe = q.replace(/[%,]/g, ' ')
-    query = query.or(
-      `nom.ilike.%${safe}%,email.ilike.%${safe}%,ville.ilike.%${safe}%,telephone.ilike.%${safe}%`,
-    )
+    if (q) {
+      // Recherche dans nom, email, ville, téléphone ou SIRET (insensible à la casse).
+      // SIRET : on compare les chiffres seuls (saisie « 123 456 789 00012 » acceptée).
+      const safe = q.replace(/[%,()]/g, ' ')
+      const filters = [
+        `nom.ilike.%${safe}%`,
+        `email.ilike.%${safe}%`,
+        `ville.ilike.%${safe}%`,
+        `telephone.ilike.%${safe}%`,
+      ]
+      const digits = q.replace(/\D/g, '')
+      if (withSiret && digits.length >= 3) filters.push(`siret.ilike.%${digits}%`)
+      query = query.or(filters.join(','))
+    }
+    return query.returns<ClientRow[]>()
   }
 
-  const { data, error } = await query
+  let { data, error } = await buildQuery(CLIENT_LIST_COLUMNS, true)
+  if (error && isMissingSiretError(error.message)) {
+    ;({ data, error } = await buildQuery(CLIENT_BASE_COLUMNS, false))
+  }
   if (error) return NextResponse.json({ error: error.message, clients: [] }, { status: 500 })
   return NextResponse.json({ clients: data || [] })
 }
