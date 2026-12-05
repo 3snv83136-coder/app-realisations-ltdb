@@ -1,0 +1,18 @@
+{# Adapter le « extends » au gabarit de base du site. #}
+{% extends "base.html" %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block extra_head %}
+<meta name="description" content="{{ meta_description }}">
+<link rel="canonical" href="{{ canonical_url }}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{{ page_title }}">
+<meta property="og:description" content="{{ meta_description }}">
+<meta property="og:url" content="{{ canonical_url }}">
+{{ jsonld_script }}
+{% endblock %}
+{% block content %}
+<main class="etude-de-cas-page">
+  <h1>{{ study.title }}</h1>
+  {{ content_html }}
+</main>
+{% endblock %}
