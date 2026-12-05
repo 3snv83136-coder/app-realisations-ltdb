@@ -251,6 +251,8 @@ export interface DevisData {
   photos?: string[]           // URLs ou data URIs (base64) — optionnel, non bloquant
   /** Adresse du chantier quand elle diffère de l'adresse du client. */
   adresse_chantier?: string
+  /** SIRET du client (client pro), conservé avec le devis pour les régénérations du PDF. */
+  client_siret?: string
 }
 
 export interface EmetteurData {
@@ -424,6 +426,7 @@ function LinePhotos({ photos }: { photos: string[] }) {
 
 /* ============ DOCUMENT ============ */
 export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps) {
+  const clientSiret = client.siret || devis.client_siret
   const validite = devis.validite_jours ?? 30
   const dateFmt = fmtDateFR(devis.date_devis)
   const tvaTaux = devis.tva_taux ?? 10
@@ -495,7 +498,7 @@ export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps)
                 {client.adresseLignes.map((l, i) => (
                   <Text key={i} style={s.clientLine}>{l}</Text>
                 ))}
-                {client.siret ? <Text style={s.clientLine}>SIRET {client.siret}</Text> : null}
+                {clientSiret ? <Text style={s.clientLine}>SIRET {clientSiret}</Text> : null}
                 {adresseChantierAffichee ? (
                   <>
                     <Text style={s.clientLabel}>Adresse du chantier :</Text>

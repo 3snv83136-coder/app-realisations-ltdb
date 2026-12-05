@@ -97,7 +97,7 @@ export default function FacturePage() {
       if (payload.client_adresse) setClientAdresse(payload.client_adresse)
       if (payload.client_cp) setClientCP(payload.client_cp)
       if (payload.client_ville) setClientVille(payload.client_ville)
-      setClientSiret(null) // le payload ne contient pas le SIRET
+      setClientSiret(typeof payload.client_siret === 'string' && payload.client_siret.trim() ? payload.client_siret.trim() : null)
       if (payload.adresse_chantier) setAdresseChantier(payload.adresse_chantier)
       if (payload.reference_dossier) setReferenceDossier(payload.reference_dossier)
       if (payload.client_email) setClientEmail(payload.client_email)
