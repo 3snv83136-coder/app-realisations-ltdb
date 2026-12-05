@@ -190,6 +190,17 @@ export default function InterventionActionsHub({
         />
 
         <ActionTile
+          icon="📘"
+          title="Générer une étude de cas"
+          desc={hasRapport
+            ? 'Page structurée + JSON-LD Article, en brouillon ou publiée'
+            : 'Disponible une fois le rapport généré'}
+          accent="violet"
+          disabled={!hasRapport}
+          href={`/intervention/${interventionId}/etude-de-cas`}
+        />
+
+        <ActionTile
           icon="📍"
           title="Publier sur Google Business"
           desc={gmbBusy
