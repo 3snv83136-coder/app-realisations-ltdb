@@ -20,6 +20,8 @@ export interface RapportToFacturePrefill {
   client_adresse: string
   client_cp: string
   client_ville: string
+  /** SIRET du client (présent quand la facture vient d'un devis qui en a un). */
+  client_siret?: string
   adresse_chantier: string
   reference_dossier: string
   client_email: string

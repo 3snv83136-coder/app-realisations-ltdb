@@ -23,6 +23,7 @@ export type DevisToFactureSource = {
   client_adresse?: string | null
   client_code_postal?: string | null
   client_ville?: string | null
+  client_siret?: string | null
   adresse_chantier?: string | null
   tva_taux?: number | null
 }
@@ -85,6 +86,7 @@ export function buildFactureFromDevis(src: DevisToFactureSource): RapportToFactu
     client_adresse: src.client_adresse || "",
     client_cp: src.client_code_postal || "",
     client_ville: src.client_ville || "",
+    client_siret: (src.client_siret || "").trim() || undefined,
     adresse_chantier: src.adresse_chantier || "idem",
     reference_dossier,
     client_email: src.client_email || "",

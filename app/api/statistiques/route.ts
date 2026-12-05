@@ -17,7 +17,9 @@ export const dynamic = 'force-dynamic'
  *   - par_canal[] : { canal, label, count, ca_ttc, pct }
  *   - par_ville[] : top 10 villes
  *   - par_departement[] : agrégat par préfixe CP (2 premiers chiffres)
- *   - par_mois[] : 12 derniers mois (count)
+ *   - par_mois[] : 12 derniers mois (count, sav, annulees)
+ *   - annulations : { count, pct, par_motif[] }
+ *   - retours_sav : { count, pct } (pct sur les interventions non annulées)
  */
 export async function GET(req: NextRequest) {
   const sb = getSupabaseOrNull()
@@ -33,19 +35,44 @@ export async function GET(req: NextRequest) {
   const canalFilter = (url.searchParams.get('canal') || '').trim()
 
   // 1) Charge les interventions filtrées (limite raisonnable : 5000 — pour stats)
-  let query = sb
-    .from('interventions')
-    .select('id, ville, code_postal, date_prevue, date_realisee, canal_acquisition, prix_prevu, statut')
-    .range(0, 4999)
-
-  if (from) query = query.gte('date_prevue', from)
-  if (to) query = query.lte('date_prevue', to)
-  if (canalFilter) query = query.eq('canal_acquisition', canalFilter)
-
-  const { data: interventions, error } = await query
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+  type InterventionStatRow = {
+    id: string
+    ville: string | null
+    code_postal: string | null
+    date_prevue: string | null
+    date_realisee: string | null
+    canal_acquisition: string | null
+    prix_prevu: number | null
+    statut: string | null
+    retour_sav: boolean | null
+    motif_annulation: string | null
   }
+  const BASE_COLS = 'id, ville, code_postal, date_prevue, date_realisee, canal_acquisition, prix_prevu, statut'
+  const db = sb
+  async function loadInterventions(cols: string) {
+    let query = db
+      .from('interventions')
+      .select(cols)
+      .range(0, 4999)
+    if (from) query = query.gte('date_prevue', from)
+    if (to) query = query.lte('date_prevue', to)
+    if (canalFilter) query = query.eq('canal_acquisition', canalFilter)
+    return query
+  }
+
+  let res = await loadInterventions(`${BASE_COLS}, retour_sav, motif_annulation`)
+  // Migration 036 absente : stats sans annulation/SAV plutôt qu'une erreur.
+  if (res.error && /retour_sav|motif_annulation/.test(res.error.message || '')) {
+    res = await loadInterventions(BASE_COLS)
+  }
+  if (res.error) {
+    return NextResponse.json({ error: res.error.message }, { status: 500 })
+  }
+  const interventions = ((res.data || []) as unknown as Partial<InterventionStatRow>[]).map(i => ({
+    ...i,
+    retour_sav: i.retour_sav === true,
+    motif_annulation: i.motif_annulation ?? null,
+  })) as InterventionStatRow[]
 
   // Filtres ville/département (côté JS car insensible à la casse + préfixe)
   const filtered = (interventions || []).filter(i => {
@@ -131,16 +158,45 @@ export async function GET(req: NextRequest) {
     .sort((a, b) => b.count - a.count)
 
   // Agrégation par mois (12 derniers mois)
-  const moisMap: Record<string, number> = {}
+  const moisMap: Record<string, { count: number; sav: number; annulees: number }> = {}
   filtered.forEach(i => {
     const d = i.date_prevue || i.date_realisee || ''
     const m = /^(\d{4}-\d{2})/.exec(d)
     if (!m) return
-    moisMap[m[1]] = (moisMap[m[1]] || 0) + 1
+    if (!moisMap[m[1]]) moisMap[m[1]] = { count: 0, sav: 0, annulees: 0 }
+    moisMap[m[1]].count += 1
+    if (i.retour_sav) moisMap[m[1]].sav += 1
+    if (i.statut === 'annulee') moisMap[m[1]].annulees += 1
   })
   const par_mois = Object.entries(moisMap)
-    .map(([mois, count]) => ({ mois, count }))
+    .map(([mois, v]) => ({ mois, ...v }))
     .sort((a, b) => a.mois.localeCompare(b.mois))
+
+  // Annulations (avec motif) et retours SAV
+  const annulees = filtered.filter(i => i.statut === 'annulee')
+  const motifMap: Record<string, number> = {}
+  annulees.forEach(i => {
+    // « Motif — précision » : on regroupe sur le motif principal.
+    const motif = (i.motif_annulation || 'Non renseigné').split(' — ')[0].trim() || 'Non renseigné'
+    motifMap[motif] = (motifMap[motif] || 0) + 1
+  })
+  const annulations = {
+    count: annulees.length,
+    pct: filtered.length > 0 ? (annulees.length / filtered.length) * 100 : 0,
+    par_motif: Object.entries(motifMap)
+      .map(([motif, count]) => ({
+        motif,
+        count,
+        pct: annulees.length > 0 ? (count / annulees.length) * 100 : 0,
+      }))
+      .sort((a, b) => b.count - a.count),
+  }
+  const nonAnnulees = filtered.filter(i => i.statut !== 'annulee')
+  const savCount = nonAnnulees.filter(i => i.retour_sav).length
+  const retours_sav = {
+    count: savCount,
+    pct: nonAnnulees.length > 0 ? (savCount / nonAnnulees.length) * 100 : 0,
+  }
 
   const total_ca_ttc = Object.values(caByIntervention).reduce((s, v) => s + v, 0)
 
@@ -151,6 +207,8 @@ export async function GET(req: NextRequest) {
     par_ville,
     par_departement,
     par_mois,
+    annulations,
+    retours_sav,
     filtres: { from, to, ville: villeFilter, departement: departementFilter, canal: canalFilter },
   })
 }

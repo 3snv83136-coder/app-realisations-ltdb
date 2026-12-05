@@ -116,7 +116,12 @@ export default function ClientAutocomplete({ value, onChange, onSelect, placehol
                     i === highlight ? 'bg-blue-50' : 'hover:bg-slate-50'
                   }`}
                 >
-                  <div className="font-semibold text-sm text-[#0e2a52]">{c.nom}</div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-semibold text-sm text-[#0e2a52] truncate">{c.nom}</span>
+                    {c.siret && (
+                      <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">SIRET {c.siret}</span>
+                    )}
+                  </div>
                   {subtitle && <div className="text-xs text-slate-500 truncate">{subtitle}</div>}
                 </button>
               )
