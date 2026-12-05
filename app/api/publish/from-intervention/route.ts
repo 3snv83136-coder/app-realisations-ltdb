@@ -33,9 +33,18 @@ import {
   resolvePrixPlaceholdersForType,
 } from "@/lib/generer-dialogue-qa"
 import type { RapportData, SeoData } from "@/lib/types-documents"
+import { buildIntentSlug, ensureUniqueSlug } from "@/lib/publish-slug"
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 90
+
+/** Visuel fixe publié pour un retour SAV sans photo (fichier de /public). */
+const SAV_VISUAL_PATH = '/retour-sav-garantie.jpg'
+
+function appBaseUrl(req: NextRequest): string {
+  const configured = process.env.APP_BASE_URL || process.env.NEXTAUTH_URL || ''
+  return (configured || req.nextUrl.origin).replace(/\/+$/, '')
+}
 
 /**
  * Publication directe d'une intervention déjà saisie (avec rapport_json,
@@ -67,7 +76,7 @@ export async function POST(req: NextRequest) {
 
   const { data: interv, error: intErr } = await sb
     .from('interventions')
-    .select('id, reference, type_intervention, ville, code_postal, adresse_chantier, date_realisee, date_prevue, client_id, technicien_id, rapport_json, seo_json, transcription, photos_urls, photos_legendes, photos_categories, publie_slug')
+    .select('id, reference, type_intervention, ville, code_postal, adresse_chantier, date_realisee, date_prevue, client_id, technicien_id, rapport_json, seo_json, transcription, photos_urls, photos_legendes, photos_categories, publie_slug, retour_sav')
     .eq('id', interventionId)
     .maybeSingle()
   if (intErr) return NextResponse.json({ error: intErr.message }, { status: 500 })
@@ -81,7 +90,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Le bloc SEO n\'est pas généré pour cette intervention.' }, { status: 400 })
   }
   const photosUrls: string[] = Array.isArray(interv.photos_urls) ? interv.photos_urls : []
-  if (photosUrls.length === 0) {
+  // Retour SAV : photos facultatives → visuel fixe « Retour SAV — sous garantie ».
+  const retourSav = interv.retour_sav === true
+  const useSavVisual = retourSav && photosUrls.length === 0
+  if (photosUrls.length === 0 && !useSavVisual) {
     return NextResponse.json({ error: 'Aucune photo — au moins une est requise pour publier.' }, { status: 400 })
   }
 
@@ -209,18 +221,42 @@ export async function POST(req: NextRequest) {
     }),
   )
   const validPhotos = photoBlobs.filter((p): p is NonNullable<typeof p> => p !== null)
+  if (useSavVisual) {
+    const visualUrl = `${appBaseUrl(req)}${SAV_VISUAL_PATH}`
+    try {
+      const r = await fetch(visualUrl)
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      validPhotos.push({
+        blob: await r.blob(),
+        filename: `retour-sav-${nomBase}.jpg`,
+        legende: `Retour SAV sous garantie — ${typeIntervention} à ${ville}`,
+        categorie: 'apres',
+        url: visualUrl,
+      })
+    } catch (e) {
+      return NextResponse.json({
+        error: `Visuel Retour SAV indisponible (${e instanceof Error ? e.message : String(e)}).`,
+      }, { status: 502 })
+    }
+  }
   if (validPhotos.length === 0) {
     return NextResponse.json({ error: 'Aucune photo téléchargeable depuis Storage.' }, { status: 502 })
   }
 
-  // Slug : republier = slug existant ; sinon SEO ou base service-ville + suffixe ID
-  const idSuffix = interventionId.replace(/-/g, "").slice(0, 8)
-  let publishSlug = (interv.publie_slug || (typeof seo.slug === "string" ? seo.slug : "") || nomBase || "realisation").trim()
-  if (!publishSlug) publishSlug = `realisation-${idSuffix}`
-  if (!interv.publie_slug && !publishSlug.endsWith(idSuffix)) {
-    publishSlug = `${publishSlug}-${idSuffix}`
+  // Slug : republier = slug existant (ne jamais casser une URL indexée).
+  // Sinon « motif + ville » (intention de recherche), suffixe -2, -3… seulement si déjà pris.
+  let publishSlug = (interv.publie_slug as string | null)?.trim() || ''
+  if (!publishSlug) {
+    const seoMotif = typeof seo.slug_motif === 'string' ? seo.slug_motif
+      : typeof seo.intention_principale === 'string' ? seo.intention_principale
+        : ''
+    const base = buildIntentSlug({ motif: seoMotif, typeIntervention, ville, retourSav })
+    try {
+      publishSlug = await ensureUniqueSlug(sb, base, interventionId)
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    }
   }
-  publishSlug = publishSlug.slice(0, 95)
 
   // Dialogue Q&A podcast écrit : génère si absent, remplace placeholders prix depuis tarifs DB
   let seoData: SeoData = { ...(seo as SeoData) }

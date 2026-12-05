@@ -154,6 +154,12 @@ export type ResumeIntervention = {
  * doivent donc toujours prévoir l'absence d'un champ.
  */
 export interface SeoData {
+  /** Requête n° 1 que le client a tapée avant d'appeler (oriente H1 / meta / slug). */
+  intention_principale?: string
+  /** Questions secondaires du client : chacune devient un h2 de la page. */
+  intentions_recherche?: string[]
+  /** Mots-clés du problème (sans la ville) servant au slug « motif + ville ». */
+  slug_motif?: string
   meta_title?: string
   titre_h1?: string
   meta_description?: string

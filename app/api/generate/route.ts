@@ -10,6 +10,7 @@ import {
   resolvePrixPlaceholdersForType,
 } from "@/lib/generer-dialogue-qa"
 import type { RapportAttestationAnomalie, RapportData, SeoData } from "@/lib/types-documents"
+import { buildIntentSlug } from "@/lib/publish-slug"
 
 /**
  * Sorties LLM avant normalisation : la forme est celle attendue, mais rien
@@ -101,14 +102,10 @@ export async function POST(req: NextRequest) {
   const villeSlug = slugify(ville)
   const cp = code_postal || '83000'
   const cityUrl = `${SITE}/${villeSlug}-${cp}`
-  const typeSlug = slugify(type_intervention)
   const today = new Date()
-  const dateSlug = String(today.getDate()).padStart(2, '0') + String(today.getMonth() + 1).padStart(2, '0') + today.getFullYear()
   // Numérotation séquentielle basée sur l'heure (évite collisions même jour)
   // Inclut HHMMSS pour éviter les collisions sur la table interventions (ref unique).
   const seq = String(today.getHours()).padStart(2, '0') + String(today.getMinutes()).padStart(2, '0') + String(today.getSeconds()).padStart(2, '0')
-  // Slug inclut l'heure → unique même si 2 interventions/jour sur même ville/type
-  const realisationSlug = `${typeSlug}-${villeSlug}-${dateSlug}-${seq}`
   const reference = `LTDB-${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}-${seq}`
 
   // === APPEL 1 — RAPPORT TECHNIQUE COMPLET (pour PDF détaillé) ===
@@ -276,7 +273,19 @@ PAGE VILLE DE DESTINATION (OBLIGATOIRE) :
 - Page locale "${ville}" → ${cityUrl}
 - Page Var → ${SITE}/debouchage-var
 
-URL FINALE : ${SITE}/nos-realisations/${realisationSlug}
+URL FINALE : ${SITE}/nos-realisations/<slug construit à partir de "slug_motif" + ville>
+
+🔎 INTENTIONS DE RECHERCHE — STRUCTURE OBLIGATOIRE DE LA PAGE
+Avant d'écrire, mets-toi à la place du client AVANT qu'il appelle : quelles questions a-t-il tapées sur Google
+à cause des SYMPTÔMES décrits dans la dictée ? La page doit répondre à ces questions, l'intervention servant de preuve concrète.
+- "intention_principale" : LA requête n° 1 du client, formulée comme il la taperait (ex. « WC bouché qui déborde quand on tire la chasse »).
+  Elle oriente "titre_h1", "meta_title" et "meta_description".
+- "intentions_recherche" : 3 à 5 questions secondaires réelles (symptôme, cause, urgence, prévention, coût sans chiffre…).
+- "slug_motif" : 2 à 5 mots-clés du problème, SANS la ville, sans mots vides (ex. « wc bouché déborde », « canalisation racines »).
+- Dans "contenu_principal" : chaque question de "intentions_recherche" devient un <h2> formulé en question,
+  suivi IMMÉDIATEMENT d'une réponse directe de 1-2 phrases (réponse d'abord), puis du détail tiré de l'intervention.
+- Les questions partent UNIQUEMENT des symptômes, causes et actions présents dans la dictée : n'invente aucun problème rencontré.
+- La FAQ reste en fin de page pour les questions annexes, sans répéter les intentions déjà traitées en h2.
 
 ⛔ NE PAS INVENTER D'ACTIONS TECHNIQUES absentes de la dictée.
 - Interdit d'écrire qu'on a utilisé furet, hydrocurage, caméra, etc. si la dictée ne le dit pas.
@@ -347,6 +356,9 @@ IMPORTANT : respecte EXACTEMENT cet ordre de clés. "contenu_principal" est
 volumineux et vient en DERNIER — les champs courts (faq, related_services)
 sont placés avant pour ne jamais être perdus si la réponse est longue.
 {
+  "intention_principale": "requête n° 1 du client, telle qu'il la taperait",
+  "intentions_recherche": ["question secondaire 1 ?", "question secondaire 2 ?", "question secondaire 3 ?"],
+  "slug_motif": "2 à 5 mots-clés du problème sans la ville",
   "meta_title": "titre SERP court, distinct du H1 — ville + angle technique",
   "titre_h1": "titre unique et spécifique — ne pas copier d'autres pages",
   "meta_description": "description unique avec angle distinctif",
@@ -374,7 +386,7 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
     {"label":"...","url":"${SITE}/debouchage/..."},
     {"label":"...","url":"${SITE}/debouchage/..."}
   ],
-  "contenu_principal": "<section class=\\"content-block\\"><h2>Contexte de l'intervention</h2><p>...</p></section><section class=\\"content-block\\"><h2>Diagnostic technique</h2><p>...<a href=\\"${SITE}/debouchage/...\\">lien</a>...</p><div class=\\"info-box\\"><strong>Point clé :</strong> ...</div></section><section class=\\"content-block\\"><h2>Travaux réalisés</h2><h3>Étape 1 — ...</h3><p>...</p><div class=\\"checklist-box\\"><ul><li>...</li></ul></div></section><section class=\\"content-block\\"><h2>Recommandations</h2><p>...</p></section>"
+  "contenu_principal": "<section class=\\"content-block\\"><h2>Question d'intention 1 ?</h2><p>Réponse directe…</p><p>Ce qu'on a constaté…</p></section><section class=\\"content-block\\"><h2>Contexte de l'intervention</h2><p>...</p></section><section class=\\"content-block\\"><h2>Diagnostic technique</h2><p>...<a href=\\"${SITE}/debouchage/...\\">lien</a>...</p><div class=\\"info-box\\"><strong>Point clé :</strong> ...</div></section><section class=\\"content-block\\"><h2>Travaux réalisés</h2><h3>Étape 1 — ...</h3><p>...</p><div class=\\"checklist-box\\"><ul><li>...</li></ul></div></section><section class=\\"content-block\\"><h2>Recommandations</h2><p>...</p></section>"
 }`
 
   // ===== Exécution parallèle =====
@@ -500,12 +512,26 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
     transcription,
   }) as AiSeo
 
-  // Slug + référence déterministes côté serveur
-  seo.slug = realisationSlug
+  // Intentions de recherche (structure de la page) + slug « motif + ville ».
+  seo.intention_principale = typeof seo.intention_principale === 'string' ? seo.intention_principale.trim() : ''
+  seo.intentions_recherche = Array.isArray(seo.intentions_recherche)
+    ? (seo.intentions_recherche as unknown[])
+        .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+        .map((q) => q.trim())
+        .slice(0, 5)
+    : []
+  seo.slug_motif = typeof seo.slug_motif === 'string' ? seo.slug_motif.trim() : ''
+  // Slug indicatif (l'unicité est garantie à la publication) + référence côté serveur
+  seo.slug = buildIntentSlug({
+    motif: seo.slug_motif || seo.intention_principale,
+    typeIntervention: type_intervention,
+    ville,
+    retourSav,
+  })
   rapport.reference = mode === 'seo' ? (rapport.reference || reference) : reference
   seo.resume_rich_snippet = seo.resume_rich_snippet || seo.meta_description || ''
 
-  const pageUrl = `${SITE}/nos-realisations/${realisationSlug}`
+  const pageUrl = `${SITE}/nos-realisations/${seo.slug}`
   const datePublished = today.toISOString()
 
   seo.jsonld = {
