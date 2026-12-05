@@ -1,3 +1,4 @@
+import { getTelPrincipal } from "@/lib/parametres"
 import { NextRequest, NextResponse } from "next/server"
 import { formatDjangoPublishError } from "@/lib/django-publish-error"
 import { resolvePhotoCategory } from "@/lib/photo-categories"
@@ -289,6 +290,7 @@ export async function POST(req: NextRequest) {
     technicienNom: technicienNom || null,
     technicienTitre: technicienTitre,
     technicienPhotoUrl: publishImageUrlForSite(technicienPhotoUrl),
+    telephone: await getTelPrincipal(),
     photos: validPhotos.map((p) => ({
       url: p.url,
       legende: p.legende,

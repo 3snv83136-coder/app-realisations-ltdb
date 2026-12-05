@@ -1,4 +1,5 @@
 import { buildCityPageUrl } from "@/lib/seo-normalize"
+import { TEL_PRINCIPAL_FALLBACK, telToE164 } from "@/lib/telephone"
 
 const SITE = "https://lestechniciensdudebouchage.fr"
 
@@ -20,6 +21,8 @@ export function buildPublishJsonLd(opts: {
   technicienPhotoUrl?: string | null
   faq: { question: string; reponse: string }[]
   photos?: PhotoForJsonLd[]
+  /** Parametre.TEL_PRINCIPAL (lu par l'appelant). */
+  telephone?: string | null
 }): Record<string, unknown> {
   const cityUrl = buildCityPageUrl(opts.ville, opts.codePostal)
   const datePublished = opts.interventionDate.includes("T")
@@ -52,7 +55,7 @@ export function buildPublishJsonLd(opts: {
         "@id": `${SITE}/#business`,
         name: "Les Techniciens du Débouchage",
         image: `${SITE}/images/logo.png`,
-        telephone: "+33783636835",
+        telephone: telToE164(opts.telephone || TEL_PRINCIPAL_FALLBACK),
         url: SITE,
         priceRange: "€€",
         address: {

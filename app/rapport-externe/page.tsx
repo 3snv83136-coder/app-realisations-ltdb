@@ -4,6 +4,7 @@
  * Rapport externe — étoffer le site sans fiche client / intervention.
  * Flux : texte + photos avant/après → génération SEO → pub site → pub GMB.
  */
+import { fetchTelPrincipal } from "@/lib/telephone"
 import { useEffect, useState } from "react"
 import { useSession } from "next-auth/react"
 import AppTabs from "@/components/AppTabs"
@@ -255,6 +256,7 @@ export default function RapportExternePage() {
         publishSlug,
         technicienNom: tech,
         photos: [],
+        telephone: await fetchTelPrincipal(),
       })
 
       const { content: contentWithContainers, seo: seoForPublish } = buildPublishContentHtml({

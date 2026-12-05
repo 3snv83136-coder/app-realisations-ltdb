@@ -11,6 +11,7 @@ export const InterventionVideo: React.FC<InterventionVideoProps> = ({
   typeIntervention,
   enableMusic = true,
   musicVolume = 0.22,
+  tel,
 }) => {
   const { durationInFrames, fps } = useVideoConfig()
   const fadeInFrames = fps * 1
@@ -61,7 +62,7 @@ export const InterventionVideo: React.FC<InterventionVideoProps> = ({
         durationInFrames={TIMINGS.outroFrames}
         name="Outro"
       >
-        <Outro format={format} />
+        <Outro format={format} tel={tel} />
       </Sequence>
     </AbsoluteFill>
   )

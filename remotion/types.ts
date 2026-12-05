@@ -14,6 +14,8 @@ export type InterventionVideoProps = {
   dateRealisee?: string
   enableMusic?: boolean
   musicVolume?: number
+  /** Parametre.TEL_PRINCIPAL, injecté au rendu (repli : TEL_PRINCIPAL_FALLBACK). */
+  tel?: string
 }
 
 export const FORMAT_DIMENSIONS: Record<VideoFormat, { width: number; height: number }> = {
@@ -38,7 +40,6 @@ export const BRAND = {
   white: "#FFFFFF",
   yellow: "#FFC83D",
   slogan: "Débouchage Var 24h/24 dès 99€ TTC",
-  tel: "07 83 63 68 35",
   site: "lestechniciensdudebouchage.fr",
   zone: "Tout le Var (83)",
   logoUrl: "https://lestechniciensdudebouchage.fr/icons/icon-1024x1024.png",

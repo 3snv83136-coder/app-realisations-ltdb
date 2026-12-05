@@ -1,3 +1,4 @@
+import { getTelPrincipal } from "@/lib/parametres"
 import path from "node:path"
 import os from "node:os"
 import fs from "node:fs/promises"
@@ -57,6 +58,7 @@ export async function renderVideoLocal(input: RenderInput): Promise<{ filePath: 
       clientNom: input.clientNom,
       dateRealisee: input.dateRealisee,
       enableMusic: input.enableMusic ?? true,
+      tel: await getTelPrincipal(),
     }
 
     const serverlessChrome = await getServerlessChromiumConfig()
