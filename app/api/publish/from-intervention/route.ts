@@ -39,8 +39,16 @@ import { buildIntentSlug, ensureUniqueSlug } from "@/lib/publish-slug"
 export const dynamic = 'force-dynamic'
 export const maxDuration = 90
 
-/** Visuel fixe publié pour un retour SAV sans photo (fichier de /public). */
-const SAV_VISUAL_PATH = '/retour-sav-garantie.jpg'
+/**
+ * Visuels fixes publiés pour un retour SAV sans photo (fichiers de /public).
+ * Format 4:3, texte centré dans une zone sûre : le site recadre les cartes
+ * Avant / Après (object-fit: cover) sans couper le texte. Deux visuels
+ * distincts pour que « Avant » et « Après » ne montrent pas la même image.
+ */
+const SAV_VISUALS = [
+  { path: '/retour-sav-avant.jpg', categorie: 'avant', legende: 'Retour SAV — demande du client' },
+  { path: '/retour-sav-apres.jpg', categorie: 'apres', legende: 'Retour SAV — contrôle sous garantie' },
+] as const
 
 function appBaseUrl(req: NextRequest): string {
   const configured = process.env.APP_BASE_URL || process.env.NEXTAUTH_URL || ''
@@ -223,21 +231,23 @@ export async function POST(req: NextRequest) {
   )
   const validPhotos = photoBlobs.filter((p): p is NonNullable<typeof p> => p !== null)
   if (useSavVisual) {
-    const visualUrl = `${appBaseUrl(req)}${SAV_VISUAL_PATH}`
-    try {
-      const r = await fetch(visualUrl)
-      if (!r.ok) throw new Error(`HTTP ${r.status}`)
-      validPhotos.push({
-        blob: await r.blob(),
-        filename: `retour-sav-${nomBase}.jpg`,
-        legende: `Retour SAV sous garantie — ${typeIntervention} à ${ville}`,
-        categorie: 'apres',
-        url: visualUrl,
-      })
-    } catch (e) {
-      return NextResponse.json({
-        error: `Visuel Retour SAV indisponible (${e instanceof Error ? e.message : String(e)}).`,
-      }, { status: 502 })
+    for (const visual of SAV_VISUALS) {
+      const visualUrl = `${appBaseUrl(req)}${visual.path}`
+      try {
+        const r = await fetch(visualUrl)
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        validPhotos.push({
+          blob: await r.blob(),
+          filename: `retour-sav-${visual.categorie}-${nomBase}.jpg`,
+          legende: `${visual.legende} — ${typeIntervention} à ${ville}`,
+          categorie: visual.categorie,
+          url: visualUrl,
+        })
+      } catch (e) {
+        return NextResponse.json({
+          error: `Visuel Retour SAV indisponible (${e instanceof Error ? e.message : String(e)}).`,
+        }, { status: 502 })
+      }
     }
   }
   if (validPhotos.length === 0) {
