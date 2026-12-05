@@ -45,6 +45,8 @@ type CreateInterventionBody = {
   notes_internes?: string | null
   canal_acquisition?: string | null
   mode_paiement?: string | null
+  /** Retour chez le client en SAV (statistiques). */
+  retour_sav?: boolean
 }
 
 function buildReference(date_prevue?: string | null, heure_prevue?: string | null): string {
@@ -100,7 +102,7 @@ export async function GET(req: NextRequest) {
 
   let query = sb
     .from('interventions')
-    .select('id, reference, client_id, client_final_nom, technicien_id, agence, type_intervention, adresse_chantier, ville, code_postal, date_prevue, heure_prevue, heure_fin_prevue, duree_estimee_min, date_realisee, urgence, statut, prix_prevu, notes_internes, publie_slug, canal_acquisition, terrain_step, created_at, updated_at')
+    .select('id, reference, client_id, client_final_nom, technicien_id, agence, type_intervention, adresse_chantier, ville, code_postal, date_prevue, heure_prevue, heure_fin_prevue, duree_estimee_min, date_realisee, urgence, statut, prix_prevu, notes_internes, publie_slug, canal_acquisition, terrain_step, retour_sav, motif_annulation, created_at, updated_at')
     .order('date_prevue', { ascending: true, nullsFirst: false })
     .order('heure_prevue', { ascending: true, nullsFirst: false })
     // range() au lieu de limit() : limit + order drop la ligne la plus
@@ -115,7 +117,7 @@ export async function GET(req: NextRequest) {
   if (to) query = query.lte('date_prevue', to)
 
   let { data: interventions, error } = await query
-  if (error?.message?.includes('heure_fin_prevue')) {
+  if (error && /heure_fin_prevue|retour_sav|motif_annulation/.test(error.message || '')) {
     const fallback = sb
       .from('interventions')
       .select('id, reference, client_id, client_final_nom, technicien_id, agence, type_intervention, adresse_chantier, ville, code_postal, date_prevue, heure_prevue, duree_estimee_min, date_realisee, urgence, statut, prix_prevu, notes_internes, publie_slug, canal_acquisition, terrain_step, created_at, updated_at')
@@ -130,7 +132,12 @@ export async function GET(req: NextRequest) {
     if (from) fb = fb.gte('date_prevue', from)
     if (to) fb = fb.lte('date_prevue', to)
     const retry = await fb
-    interventions = (retry.data || []).map(i => ({ ...i, heure_fin_prevue: null }))
+    interventions = (retry.data || []).map(i => ({
+      ...i,
+      heure_fin_prevue: null,
+      retour_sav: false,
+      motif_annulation: null,
+    }))
     error = retry.error
   }
   if (error) {
@@ -280,6 +287,7 @@ export async function POST(req: NextRequest) {
     notes_internes: body.notes_internes || null,
     canal_acquisition: canalClean,
     mode_paiement: modePaiementClean,
+    retour_sav: body.retour_sav === true,
   }
 
   let inserted: ({ id: string; technicien_id: string | null } & Record<string, unknown>) | null = null
@@ -313,6 +321,7 @@ export async function POST(req: NextRequest) {
       msg.includes('mode_paiement')
       || msg.includes('heure_fin_prevue')
       || msg.includes('client_final_nom')
+      || msg.includes('retour_sav')
     ) {
       // Ancienne contrainte mono-mode (migration 030 absente) : garder le 1er mode.
       if (
@@ -327,6 +336,7 @@ export async function POST(req: NextRequest) {
       if (msg.includes('mode_paiement')) strippedCols.add('mode_paiement')
       if (msg.includes('heure_fin_prevue')) strippedCols.add('heure_fin_prevue')
       if (msg.includes('client_final_nom')) strippedCols.add('client_final_nom')
+      if (msg.includes('retour_sav')) strippedCols.add('retour_sav')
       continue
     }
 

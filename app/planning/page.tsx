@@ -51,6 +51,8 @@ type InterventionRow = {
   updated_at: string
   client_nom: string | null
   client_final_nom?: string | null
+  retour_sav?: boolean | null
+  motif_annulation?: string | null
   client_email: string | null
   client_telephone: string | null
   technicien_nom: string | null
@@ -565,6 +567,9 @@ function InterventionCard({
           {i.urgence && (
             <span className="inline-block text-[10px] font-bold text-red-800 bg-red-100 border border-red-300 rounded-full px-2 py-0.5">URG</span>
           )}
+          {i.retour_sav && (
+            <span className="inline-block text-[10px] font-bold text-violet-800 bg-violet-100 border border-violet-300 rounded-full px-2 py-0.5">SAV</span>
+          )}
           {!compact && (
             <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${STATUT_BADGE[i.statut]}`}>
               {STATUT_LABEL[i.statut]}
@@ -576,6 +581,12 @@ function InterventionCard({
       <div className={`text-xs font-semibold mb-2 ${metaMuted}`}>
         {i.type_intervention || '—'}
       </div>
+
+      {i.statut === 'annulee' && i.motif_annulation && (
+        <div className="text-xs mb-2 text-slate-600 italic line-clamp-2">
+          Motif : {i.motif_annulation}
+        </div>
+      )}
 
       <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs mb-2 ${metaMuted}`}>
         <span className="font-medium">📅 {fmtDateFR(i.date_prevue || i.date_realisee)}</span>
@@ -812,6 +823,7 @@ function NouvelleInterventionModal({
   const [heureFinPrevue, setHeureFinPrevue] = useState(() => addMinutesToTime('09:00', CRENEAU_MAX_MINUTES))
   const [dureeMin, setDureeMin] = useState<string>('60')
   const [urgence, setUrgence] = useState(false)
+  const [retourSav, setRetourSav] = useState(false)
   const [prixPrevu, setPrixPrevu] = useState<string>('')
   const [agence, setAgence] = useState<string>(AGENCES[0])
   const [technicienId, setTechnicienId] = useState<string>('')
@@ -868,6 +880,7 @@ function NouvelleInterventionModal({
           heure_fin_prevue: heureFinPrevue || null,
           duree_estimee_min: dureeMin ? Number(dureeMin) : null,
           urgence,
+          retour_sav: retourSav,
           prix_prevu: prixPrevu ? Number(prixPrevu) : null,
           canal_acquisition: canalAcquisition || null,
           mode_paiement: serializeModesPaiement(modesPaiement),
@@ -1202,6 +1215,10 @@ function NouvelleInterventionModal({
               <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 mt-6">
                 <input type="checkbox" checked={urgence} onChange={e => setUrgence(e.target.checked)} className="w-5 h-5" />
                 🚨 Intervention urgente
+              </label>
+              <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 sm:col-start-2">
+                <input type="checkbox" checked={retourSav} onChange={e => setRetourSav(e.target.checked)} className="w-5 h-5 accent-violet-600" />
+                🔁 Retour SAV chez le client
               </label>
             </div>
 

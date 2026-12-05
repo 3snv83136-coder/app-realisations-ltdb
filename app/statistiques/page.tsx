@@ -16,7 +16,8 @@ type CanalRow = {
 }
 type VilleRow = { ville: string; code_postal: string; count: number; ca_ttc: number }
 type DepartementRow = { departement: string; count: number; ca_ttc: number }
-type MoisRow = { mois: string; count: number }
+type MoisRow = { mois: string; count: number; sav?: number; annulees?: number }
+type MotifRow = { motif: string; count: number; pct: number }
 
 type Stats = {
   total_interventions: number
@@ -25,6 +26,8 @@ type Stats = {
   par_ville: VilleRow[]
   par_departement: DepartementRow[]
   par_mois: MoisRow[]
+  annulations?: { count: number; pct: number; par_motif: MotifRow[] }
+  retours_sav?: { count: number; pct: number }
 }
 
 function startOfYear(): string {
@@ -200,6 +203,77 @@ export default function StatistiquesPage() {
                 value={stats.par_canal[0]?.count ? `${stats.par_canal[0].icon} ${stats.par_canal[0].label}` : '—'}
                 icon="🏆"
               />
+            </div>
+
+            {/* Annulations & retours SAV */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <KpiCard label="Annulations" value={stats.annulations?.count ?? 0} icon="🚫" />
+              <KpiCard label="Taux d'annulation" value={`${(stats.annulations?.pct ?? 0).toFixed(1)} %`} icon="📉" />
+              <KpiCard label="Retours SAV" value={stats.retours_sav?.count ?? 0} icon="🔁" />
+              <KpiCard label="Taux de retour SAV" value={`${(stats.retours_sav?.pct ?? 0).toFixed(1)} %`} icon="🛠" />
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+                  <h3 className="font-bold text-[#0e2a52]">Motifs d&apos;annulation</h3>
+                  <span className="text-xs text-slate-500">{stats.annulations?.count ?? 0} annulées</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider">
+                      <tr>
+                        <th className="px-4 py-2 text-left">Motif</th>
+                        <th className="px-4 py-2 text-right">Nb</th>
+                        <th className="px-4 py-2 text-right">%</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(stats.annulations?.par_motif || []).map(m => (
+                        <tr key={m.motif} className="border-t border-slate-100 hover:bg-slate-50">
+                          <td className="px-4 py-2 font-semibold text-slate-700">{m.motif}</td>
+                          <td className="px-4 py-2 text-right font-bold text-[#0e2a52] tabular-nums">{m.count}</td>
+                          <td className="px-4 py-2 text-right text-slate-600 tabular-nums">{m.pct.toFixed(1)} %</td>
+                        </tr>
+                      ))}
+                      {(stats.annulations?.par_motif || []).length === 0 && (
+                        <tr><td colSpan={3} className="px-4 py-6 text-center text-slate-400 italic">Aucune annulation sur la période</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+                  <h3 className="font-bold text-[#0e2a52]">Retours SAV et annulations par mois</h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider">
+                      <tr>
+                        <th className="px-4 py-2 text-left">Mois</th>
+                        <th className="px-4 py-2 text-right">Interv.</th>
+                        <th className="px-4 py-2 text-right">SAV</th>
+                        <th className="px-4 py-2 text-right">Annulées</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {stats.par_mois.map(m => (
+                        <tr key={m.mois} className="border-t border-slate-100 hover:bg-slate-50">
+                          <td className="px-4 py-2 font-semibold text-slate-700 tabular-nums">{m.mois}</td>
+                          <td className="px-4 py-2 text-right text-[#0e2a52] tabular-nums">{m.count}</td>
+                          <td className="px-4 py-2 text-right font-bold text-violet-700 tabular-nums">{m.sav ?? 0}</td>
+                          <td className="px-4 py-2 text-right font-bold text-slate-600 tabular-nums">{m.annulees ?? 0}</td>
+                        </tr>
+                      ))}
+                      {stats.par_mois.length === 0 && (
+                        <tr><td colSpan={4} className="px-4 py-6 text-center text-slate-400 italic">Aucune donnée</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
             </div>
 
             {/* Répartition par canal */}

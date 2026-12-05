@@ -11,6 +11,7 @@ import { TYPES_INTERVENTION, isDevisIntervention } from "@/lib/types-interventio
 import { countAvisRelancesPendantes } from "@/lib/avis-relance-utils"
 import { formatNotifyTechnicienFeedback } from "@/lib/notify-technicien"
 import { errorMessage } from "@/lib/error-message"
+import { MOTIFS_ANNULATION, MOTIF_AUTRE, MOTIF_ANNULATION_MAX } from "@/lib/annulation"
 import type { RapportData } from "@/lib/types-documents"
 
 const InterventionMap = dynamic(() => import('@/components/InterventionMap'), { ssr: false })
@@ -76,6 +77,9 @@ type InterventionDetail = {
   photos_urls: string[] | null
   canal_acquisition: string | null
   client_final_nom: string | null
+  motif_annulation?: string | null
+  annulee_at?: string | null
+  retour_sav?: boolean | null
   video_urls: Partial<Record<'vertical' | 'horizontal' | 'square', string>> | null
   video_status: 'idle' | 'rendering' | 'ready' | 'failed' | 'uploading' | 'published' | null
   video_error: string | null
@@ -140,6 +144,11 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
   const [actionInProgress, setActionInProgress] = useState(false)
   const [notifyingTech, setNotifyingTech] = useState(false)
   const [actionMsg, setActionMsg] = useState('')
+
+  // Annulation avec motif
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const [cancelMotif, setCancelMotif] = useState('')
+  const [cancelPrecision, setCancelPrecision] = useState('')
 
   // Mode édition
   const [editing, setEditing] = useState(false)
@@ -388,23 +397,66 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
     }
   }
 
-  async function updateStatut(statut: Statut) {
-    if (!intervention) return
+  async function updateStatut(statut: Statut, motifAnnulation?: string): Promise<boolean> {
+    if (!intervention) return false
     setActionInProgress(true); setError(''); setActionMsg('')
     try {
       const res = await fetch(`/api/interventions/${intervention.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ statut }),
+        body: JSON.stringify(
+          statut === 'annulee' ? { statut, motif_annulation: motifAnnulation } : { statut },
+        ),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
       setIntervention(data.intervention)
       setActionMsg(`Statut mis à jour : ${STATUT_LABEL[statut]}`)
+      return true
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+      return false
     } finally {
       setActionInProgress(false)
+    }
+  }
+
+  function buildMotifAnnulation(): string {
+    const precision = cancelPrecision.trim()
+    if (cancelMotif === MOTIF_AUTRE) return precision
+    if (!cancelMotif) return ''
+    return precision ? `${cancelMotif} — ${precision}` : cancelMotif
+  }
+
+  async function confirmAnnulation() {
+    const motif = buildMotifAnnulation()
+    if (!motif) {
+      setError(cancelMotif === MOTIF_AUTRE ? "Précise le motif d'annulation" : "Choisis un motif d'annulation")
+      return
+    }
+    const ok = await updateStatut('annulee', motif)
+    if (ok) {
+      setCancelOpen(false)
+      setCancelMotif('')
+      setCancelPrecision('')
+    }
+  }
+
+  async function toggleRetourSav(value: boolean) {
+    if (!intervention) return
+    setError(''); setActionMsg('')
+    try {
+      const res = await fetch(`/api/interventions/${intervention.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ retour_sav: value }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      setIntervention(data.intervention)
+      setActionMsg(value ? 'Marquée comme retour SAV' : 'Retour SAV retiré')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -497,6 +549,7 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-black text-base sm:text-lg leading-tight">{intervention.type_intervention || 'Intervention'}</span>
               {intervention.urgence && <span className="text-[10px] font-bold bg-red-500 px-2 py-0.5 rounded-full">🚨 URG</span>}
+              {intervention.retour_sav && <span className="text-[10px] font-bold bg-violet-500 px-2 py-0.5 rounded-full">🔁 SAV</span>}
             </div>
             <div className="text-[11px] opacity-70 truncate">
               {intervention.reference || intervention.id.slice(0, 8)}
@@ -605,13 +658,22 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
               )}
               {intervention.statut !== 'annulee' && intervention.statut !== 'terminee' && (
                 <button
-                  onClick={() => {
-                    if (confirm('Annuler cette intervention ? (statut → annulée, conservée dans l\'historique)')) updateStatut('annulee')
-                  }}
+                  onClick={() => { setCancelOpen(o => !o); setError('') }}
                   disabled={actionInProgress}
                   className="bg-white border-2 border-slate-300 text-slate-700 hover:bg-slate-50 px-4 py-2.5 rounded-xl font-bold text-sm disabled:opacity-50 transition"
                 >
                   ✕ Annuler
+                </button>
+              )}
+              {intervention.statut === 'annulee' && (
+                <button
+                  onClick={() => {
+                    if (confirm('Réactiver cette intervention ? (statut → planifiée, le motif d\'annulation sera effacé)')) updateStatut('planifiee')
+                  }}
+                  disabled={actionInProgress}
+                  className="bg-white border-2 border-emerald-300 text-emerald-700 hover:bg-emerald-50 px-4 py-2.5 rounded-xl font-bold text-sm disabled:opacity-50 transition"
+                >
+                  ↺ Réactiver
                 </button>
               )}
               <button
@@ -624,6 +686,72 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
               </button>
             </div>
           </div>
+          {cancelOpen && intervention.statut !== 'annulee' && (
+            <div className="bg-slate-50 border-2 border-slate-300 rounded-xl p-4 space-y-3">
+              <div className="font-bold text-[#0e2a52]">Annulation du rendez-vous par le client</div>
+              <label className="block text-sm">
+                <span className="text-xs uppercase tracking-wide text-slate-500 font-semibold">Motif *</span>
+                <select
+                  value={cancelMotif}
+                  onChange={e => setCancelMotif(e.target.value)}
+                  className="w-full border-2 border-slate-200 focus:border-blue-500 outline-none rounded-lg px-3 py-2 mt-1 bg-white"
+                >
+                  <option value="">— Choisir un motif —</option>
+                  {MOTIFS_ANNULATION.map(m => <option key={m} value={m}>{m}</option>)}
+                  <option value={MOTIF_AUTRE}>{MOTIF_AUTRE}…</option>
+                </select>
+              </label>
+              <label className="block text-sm">
+                <span className="text-xs uppercase tracking-wide text-slate-500 font-semibold">
+                  {cancelMotif === MOTIF_AUTRE ? 'Motif (obligatoire)' : 'Précision (facultatif)'}
+                </span>
+                <textarea
+                  value={cancelPrecision}
+                  onChange={e => setCancelPrecision(e.target.value)}
+                  maxLength={MOTIF_ANNULATION_MAX}
+                  rows={2}
+                  placeholder="ex : le client a rappelé, problème réglé avec un produit"
+                  className="w-full border-2 border-slate-200 focus:border-blue-500 outline-none rounded-lg px-3 py-2 mt-1"
+                />
+              </label>
+              <div className="flex flex-wrap gap-2 justify-end">
+                <button
+                  onClick={() => { setCancelOpen(false); setCancelMotif(''); setCancelPrecision('') }}
+                  disabled={actionInProgress}
+                  className="bg-white border-2 border-slate-300 text-slate-700 hover:bg-slate-100 px-4 py-2 rounded-xl font-bold text-sm disabled:opacity-50 transition"
+                >
+                  Retour
+                </button>
+                <button
+                  onClick={confirmAnnulation}
+                  disabled={actionInProgress || !buildMotifAnnulation()}
+                  className="bg-slate-700 hover:bg-slate-800 text-white px-4 py-2 rounded-xl font-bold text-sm disabled:opacity-50 transition"
+                >
+                  Confirmer l&apos;annulation
+                </button>
+              </div>
+            </div>
+          )}
+          {intervention.statut === 'annulee' && (
+            <div className="bg-slate-100 border border-slate-300 rounded-xl p-3 text-sm text-slate-700">
+              <div className="text-xs uppercase tracking-wider text-slate-500 font-bold mb-0.5">
+                Motif d&apos;annulation{intervention.annulee_at ? ` · le ${fmtDateFR(intervention.annulee_at.slice(0, 10))}` : ''}
+              </div>
+              <div className="font-semibold">{intervention.motif_annulation || 'Non renseigné'}</div>
+            </div>
+          )}
+          <label className="flex items-center gap-3 pt-2 border-t border-slate-100 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={!!intervention.retour_sav}
+              onChange={e => toggleRetourSav(e.target.checked)}
+              className="w-5 h-5 accent-violet-600"
+            />
+            <span>
+              <span className="text-sm font-bold text-[#0e2a52]">🔁 Retour SAV</span>
+              <span className="block text-xs text-slate-500">À cocher si on retourne chez ce client en SAV (compté dans les statistiques)</span>
+            </span>
+          </label>
           {intervention.rapport_json && Object.keys(intervention.rapport_json || {}).length > 0 && (
             <div className="pt-2 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
               <div>

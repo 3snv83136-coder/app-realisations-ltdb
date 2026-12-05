@@ -11,6 +11,7 @@ import { cascadeDeleteIntervention } from "@/lib/cascadeDelete"
 import { normalizeModePaiementInput } from "@/lib/mode-paiement"
 import { permissionsForSession } from "@/lib/tech-permissions"
 import { isDevisIntervention } from "@/lib/types-intervention"
+import { cleanMotifAnnulation } from "@/lib/annulation"
 
 export const dynamic = 'force-dynamic'
 
@@ -35,6 +36,8 @@ const UPDATABLE = new Set([
   'date_realisee',
   'canal_acquisition',
   'client_final_nom',
+  'motif_annulation',
+  'retour_sav',
 ])
 
 const ALLOWED_STATUTS = new Set(['planifiee', 'en_cours', 'terminee', 'annulee'])
@@ -189,7 +192,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
   }
 
   if (user?.role === 'tech') {
-    const techAllowed = new Set(['statut'])
+    const techAllowed = new Set(['statut', 'motif_annulation'])
     for (const k of Object.keys(update)) {
       if (!techAllowed.has(k)) delete update[k]
     }
@@ -197,6 +200,26 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
   if (typeof update.statut === 'string' && !ALLOWED_STATUTS.has(update.statut)) {
     return NextResponse.json({ error: 'Statut invalide' }, { status: 400 })
+  }
+
+  if ('retour_sav' in update) {
+    update.retour_sav = update.retour_sav === true
+  }
+
+  if ('motif_annulation' in update) {
+    update.motif_annulation = cleanMotifAnnulation(update.motif_annulation)
+  }
+
+  // Annulation : motif obligatoire + horodatage. Sortie de l'annulation
+  // (réactivation) : on efface motif et date pour ne pas fausser les stats.
+  if (update.statut === 'annulee') {
+    if (!update.motif_annulation) {
+      return NextResponse.json({ error: "Motif d'annulation requis" }, { status: 400 })
+    }
+    update.annulee_at = new Date().toISOString()
+  } else if (typeof update.statut === 'string') {
+    update.motif_annulation = null
+    update.annulee_at = null
   }
 
   if ('canal_acquisition' in update) {
@@ -236,12 +259,35 @@ export async function PUT(req: NextRequest, { params }: Params) {
     previousTechId = before?.technicien_id ?? null
   }
 
-  const { data, error } = await sb
+  let { data, error } = await sb
     .from('interventions')
     .update(update)
     .eq('id', params.id)
     .select('*')
     .single()
+
+  // Migration 036 non appliquée : on retire les colonnes annulation/SAV pour
+  // ne pas bloquer les changements de statut (mode terrain, etc.).
+  if (error && /motif_annulation|annulee_at|retour_sav/.test(error.message || '')) {
+    const touchesNewCols = 'retour_sav' in body || 'motif_annulation' in body
+    if (touchesNewCols) {
+      return NextResponse.json({
+        error: "Colonnes annulation/SAV absentes : appliquer la migration 036_annulation_motif_retour_sav.sql",
+      }, { status: 500 })
+    }
+    const legacy = { ...update }
+    delete legacy.motif_annulation
+    delete legacy.annulee_at
+    delete legacy.retour_sav
+    const retry = await sb
+      .from('interventions')
+      .update(legacy)
+      .eq('id', params.id)
+      .select('*')
+      .single()
+    data = retry.data
+    error = retry.error
+  }
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
@@ -303,9 +349,10 @@ export async function DELETE(req: NextRequest, { params }: Params) {
   }
 
   // Soft delete : statut=annulee (par défaut, préserve l'historique)
+  const motif = cleanMotifAnnulation(url.searchParams.get('motif'))
   const { data, error } = await sb
     .from('interventions')
-    .update({ statut: 'annulee' })
+    .update({ statut: 'annulee', motif_annulation: motif, annulee_at: new Date().toISOString() })
     .eq('id', params.id)
     .select('*')
     .single()
