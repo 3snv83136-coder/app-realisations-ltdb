@@ -28,6 +28,8 @@ export function prepareSeoForPublish(opts: {
   technicienTitre?: string | null
   technicienPhotoUrl?: string | null
   photos?: { url: string; legende?: string; alt?: string }[]
+  /** Parametre.TEL_PRINCIPAL */
+  telephone?: string | null
 }): SeoData {
   let seo = normalizeSeoOutput({ ...opts.seo }, {
     typeIntervention: opts.typeIntervention,
@@ -123,6 +125,7 @@ export function prepareSeoForPublish(opts: {
     technicienPhotoUrl: opts.technicienPhotoUrl,
     faq: faqMerged,
     photos: opts.photos,
+    telephone: opts.telephone,
   })
 
   return seo

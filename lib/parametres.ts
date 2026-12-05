@@ -1,13 +1,13 @@
 import { getSupabaseOrNull } from "@/lib/supabase"
 import { EMAIL_RE } from "@/lib/email-constants"
 
+import { TEL_PRINCIPAL_FALLBACK } from "@/lib/telephone"
+
 /**
- * Numéro de téléphone principal LTDB — source unique de vérité côté code.
- * La valeur de référence vit dans la table `parametres` (clé `TEL_PRINCIPAL`).
- * Cette constante sert uniquement de repli si la base est injoignable ou
- * pour les contextes synchrones (composants client / PDF).
+ * Numéro de téléphone principal LTDB : la valeur de référence vit dans la table
+ * `parametres` (clé `TEL_PRINCIPAL`). Le repli est défini dans lib/telephone.ts.
  */
-export const TEL_PRINCIPAL_FALLBACK = '07 83 63 68 35'
+export { TEL_PRINCIPAL_FALLBACK }
 
 /**
  * Lit un paramètre depuis la table `parametres`. Best-effort : en cas d'erreur

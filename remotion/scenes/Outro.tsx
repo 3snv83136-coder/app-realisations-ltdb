@@ -1,8 +1,9 @@
+import { TEL_PRINCIPAL_FALLBACK } from "../../lib/telephone"
 import { AbsoluteFill, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion"
 import { BRAND, type VideoFormat } from "../types"
 import { scale } from "../lib/layout"
 
-export const Outro: React.FC<{ format: VideoFormat }> = ({ format }) => {
+export const Outro: React.FC<{ format: VideoFormat; tel?: string }> = ({ format, tel }) => {
   const frame = useCurrentFrame()
   const { fps } = useVideoConfig()
   const s = scale(format)
@@ -78,7 +79,7 @@ export const Outro: React.FC<{ format: VideoFormat }> = ({ format }) => {
               whiteSpace: "nowrap",
             }}
           >
-            {BRAND.tel}
+            {tel?.trim() || TEL_PRINCIPAL_FALLBACK}
           </div>
           <div
             style={{

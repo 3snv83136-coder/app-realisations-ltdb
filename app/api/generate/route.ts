@@ -11,6 +11,8 @@ import {
 } from "@/lib/generer-dialogue-qa"
 import type { RapportAttestationAnomalie, RapportData, SeoData } from "@/lib/types-documents"
 import { buildIntentSlug } from "@/lib/publish-slug"
+import { getTelPrincipal } from "@/lib/parametres"
+import { telToE164 } from "@/lib/telephone"
 
 /**
  * Sorties LLM avant normalisation : la forme est celle attendue, mais rien
@@ -533,6 +535,7 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
 
   const pageUrl = `${SITE}/nos-realisations/${seo.slug}`
   const datePublished = today.toISOString()
+  const telephoneE164 = telToE164(await getTelPrincipal())
 
   seo.jsonld = {
     "@context": "https://schema.org",
@@ -542,7 +545,7 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
         "@id": `${SITE}/#business`,
         "name": "Les Techniciens du Débouchage",
         "image": `${SITE}/images/logo.png`,
-        "telephone": "+33783636835",
+        "telephone": telephoneE164,
         "url": SITE,
         "priceRange": "€€",
         "address": {
