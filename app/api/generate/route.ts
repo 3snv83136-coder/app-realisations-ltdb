@@ -77,8 +77,10 @@ export async function POST(req: NextRequest) {
     technicien_annees,
     technicien_titre,
     attestation_anomalie: attestationAnomalieRaw,
+    retour_sav: retourSavRaw,
   } = await req.json()
   const attestationAnomalie = attestationAnomalieRaw === true
+  const retourSav = retourSavRaw === true
   if (!['full', 'rapport', 'seo'].includes(mode)) {
     return NextResponse.json({ error: 'Mode invalide' }, { status: 400 })
   }
@@ -113,7 +115,12 @@ export async function POST(req: NextRequest) {
   const rapportPrompt = `Tu es un rédacteur expert de rapports d'intervention de plomberie/assainissement professionnels (style bureau d'études, rapport d'expertise BTP). À partir d'une dictée vocale d'un technicien, tu produis un document détaillé et exhaustif destiné à un client professionnel (syndic, bailleur, gestionnaire de copropriété).
 
 Dictée technicien: "${transcription}"
-Type d'intervention: ${type_intervention}
+Type d'intervention: ${type_intervention}${retourSav ? `
+Contexte : RETOUR SAV. Le technicien revient chez un client déjà dépanné, dans le cadre de la garantie de l'entreprise, sans facturation.
+- L'objet du rapport commence par « Retour SAV — ».
+- Présente ce passage comme un suivi / contrôle au titre de la garantie, de façon factuelle.
+- Ne qualifie pas la première intervention de ratée ou défectueuse, sauf si la dictée le dit explicitement.
+- Pas de section devis ni de chiffrage.` : ''}
 Ville: ${ville} (${cp})
 Date: ${today.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
 
@@ -252,7 +259,15 @@ ${transcription}
 """
 
 Intervention : ${type_intervention} à ${ville} (${cp})
-Référence unique : ${reference}${techContext}
+Référence unique : ${reference}${techContext}${retourSav ? `
+
+🔁 RETOUR SAV — ANGLE ÉDITORIAL OBLIGATOIRE
+Cette page raconte un RETOUR EN SAV : le technicien est revenu chez un client déjà dépanné, au titre de la garantie, sans facturation.
+- Objectif : rendre crédible et concret le service après-vente et la garantie de l'entreprise (suivi, retour sur place, contrôle).
+- "titre_h1" et "meta_title" contiennent « retour SAV » ou « garantie » + la ville.
+- Une section h2 explique le suivi après intervention et ce que couvre le retour sous garantie, sans inventer de durée de garantie ni de conditions non dictées.
+- Ton factuel et rassurant. Ne dénigre pas la première intervention ; n'invente pas de cause de retour absente de la dictée.
+- Pas de prix ni de placeholders {PRIX_MIN}/{PRIX_MAX} sur cette page.` : ''}
 
 SERVICES DU SITE (pour maillage interne) :
 ${SERVICES.map(s => `- ${s.label} → ${SITE}/${s.slug}`).join('\n')}

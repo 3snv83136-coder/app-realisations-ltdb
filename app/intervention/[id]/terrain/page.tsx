@@ -10,6 +10,7 @@ import TerrainExtraPhotos from "@/components/terrain/TerrainExtraPhotos"
 const StepTravauxSupplementaires = dynamic(() => import("@/components/terrain/StepTravauxSupplementaires"))
 const StepGaranti = dynamic(() => import("@/components/terrain/StepGaranti"))
 const StepSignatureAccord = dynamic(() => import("@/components/terrain/StepSignatureAccord"))
+const StepSignatureSav = dynamic(() => import("@/components/terrain/StepSignatureSav"))
 const StepAttestationConformite = dynamic(() => import("@/components/terrain/StepAttestationConformite"))
 import TerrainOceanLoader from "@/components/terrain/TerrainOceanLoader"
 import TerrainClientHero from "@/components/terrain/TerrainClientHero"
@@ -25,6 +26,7 @@ import { isAttestationConformite, isDevisIntervention, isInspectionCamera } from
 import { isAttestationConformiteResolved } from "@/lib/attestation-conformite"
 import { isAccordFinDeMois } from "@/lib/fin-de-mois"
 import { getTravauxSupplementaires } from "@/lib/travaux-supplementaires"
+import { SAV_HIDDEN_STEPS, savRedirectStep } from "@/lib/retour-sav"
 import RapportOfflineBanner from "@/components/rapport/RapportOfflineBanner"
 const VideoUploadPanel = dynamic(() => import("@/components/VideoUploadPanel"))
 import { CATALOGUE_PRESTATIONS, fetchCataloguePrestations, type PrestationCatalogue } from "@/lib/catalogue-prestations"
@@ -70,6 +72,8 @@ type Intervention = {
   video_youtube_url?: string | null
   video_status?: string | null
   video_uploads?: string[] | null
+  /** Retour SAV : parcours sans facture (photos, rapport, signature, diffusion). */
+  retour_sav?: boolean | null
 }
 
 type Client = {
@@ -218,13 +222,22 @@ function TerrainPageBody({
   const { data: session } = useSession()
   const isTech = session?.user?.role === 'tech'
   const showAccordTab = isTech && isAccordFinDeMois()
-  const needsConformiteAttestation = isAttestationConformite(interv.type_intervention)
-  const needsReseauAttestation = isInspectionCamera(interv.type_intervention)
+  const retourSav = !!interv.retour_sav
+  const needsConformiteAttestation = !retourSav && isAttestationConformite(interv.type_intervention)
+  const needsReseauAttestation = !retourSav && isInspectionCamera(interv.type_intervention)
   const needsAttestation = needsConformiteAttestation || needsReseauAttestation
   const attestationPlacement = needsReseauAttestation ? 'before-facture' : 'before-signature'
   const attestationGateStep = needsReseauAttestation ? 5 : 6
   const attestationResolved = isAttestationConformiteResolved(interv.rapport_json, hasAttestationDoc)
   const [forceAttestationUi, setForceAttestationUi] = useState(false)
+
+  // Retour SAV : pas de Garanti / Facture / Devis → on saute à l'étape suivante utile.
+  useEffect(() => {
+    if (!retourSav) return
+    const target = savRedirectStep(step)
+    if (target !== null) void setStep(target)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retourSav, step])
 
   // Si on quitte l'étape porte d'attestation, on ne force plus l'UI
   useEffect(() => {
@@ -288,7 +301,7 @@ function TerrainPageBody({
             if (s === attestationGateStep) setForceAttestationUi(false)
             void setStep(s)
           }}
-          hiddenSteps={isTech ? [9] : []}
+          hiddenSteps={[...(isTech ? [9] : []), ...(retourSav ? SAV_HIDDEN_STEPS : [])]}
           showAttestationStep={needsAttestation}
           attestationPlacement={attestationPlacement}
           attestationResolved={attestationResolved}
@@ -298,6 +311,13 @@ function TerrainPageBody({
             if (step !== attestationGateStep) void setStep(attestationGateStep)
           }}
         />
+
+        {retourSav && (
+          <div className="bg-violet-50 border-2 border-violet-200 text-violet-900 p-3 rounded-xl text-sm">
+            <strong>🔁 Retour SAV</strong> — intervention sous garantie : photos, rapport et signature du client.
+            Pas de facture.
+          </div>
+        )}
 
         {error && (
           <div className="bg-red-50 border-2 border-red-200 text-red-700 p-3 rounded-xl text-sm font-semibold">
@@ -332,7 +352,7 @@ function TerrainPageBody({
           />
         )}
         {step === 3 && <StepRapport interv={interv} technicien={technicien} onSaved={load} onError={setError} />}
-        {step === 4 && <StepGaranti interv={interv} onSaved={load} onError={setError} />}
+        {step === 4 && !retourSav && <StepGaranti interv={interv} onSaved={load} onError={setError} />}
         {showAttestationUi && (
           <StepAttestationConformite
             interv={interv}
@@ -350,10 +370,18 @@ function TerrainPageBody({
             onError={setError}
           />
         )}
-        {step === 5 && !showAttestationUi && (
+        {step === 5 && !showAttestationUi && !retourSav && (
           <StepFacture interv={interv} client={client} onCreated={load} onError={setError} />
         )}
-        {step === 6 && !showAttestationUi && (
+        {step === 6 && retourSav && (
+          <StepSignatureSav
+            interv={interv}
+            clientNom={client?.nom}
+            onDone={load}
+            onError={setError}
+          />
+        )}
+        {step === 6 && !showAttestationUi && !retourSav && (
           <StepSignatureAccord
             interv={interv}
             client={client}
@@ -362,7 +390,7 @@ function TerrainPageBody({
             onError={setError}
           />
         )}
-        {step === 7 && (
+        {step === 7 && !retourSav && (
           <StepDevisOption
             interv={interv}
             client={client}
@@ -747,6 +775,7 @@ function StepRapport({ interv, technicien, onSaved, onError }: {
           technicien_annees: technicien?.annees_experience ?? undefined,
           technicien_titre: technicien?.titre_metier || undefined,
           attestation_anomalie: attestationAnomalie,
+          retour_sav: !!interv.retour_sav,
         }),
         signal: AbortSignal.timeout(180_000),
       })
@@ -1913,6 +1942,7 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
     return () => { cancelled = true }
   }, [])
 
+  const retourSav = !!interv.retour_sav
   const mailDone = !!interv.mail_envoye_at
   const smsDone = !!interv.sms_envoye_at
   const siteDone = !!interv.publie_slug
@@ -2102,6 +2132,7 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
             type_intervention: interv.type_intervention || 'Intervention',
             ville: interv.ville || client?.ville || '',
             code_postal: interv.code_postal || client?.code_postal || '',
+            retour_sav: !!interv.retour_sav,
           }),
           retries: 1, timeoutMs: 240_000,
         })
@@ -2225,7 +2256,9 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
             className="w-full border-2 border-slate-200 focus:border-blue-500 outline-none rounded-xl px-4 py-3 text-base"
           />
           {!nom.trim() && (
-            <p className="text-xs text-amber-600 font-semibold mt-1">⚠ Obligatoire — apparaît sur le rapport et la facture</p>
+            <p className="text-xs text-amber-600 font-semibold mt-1">
+              ⚠ Obligatoire — apparaît sur le rapport{retourSav ? '' : ' et la facture'}
+            </p>
           )}
         </div>
 
@@ -2249,9 +2282,11 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
             placeholder="06 12 34 56 78"
             className="w-full border-2 border-slate-200 focus:border-blue-500 outline-none rounded-xl px-4 py-3 text-base"
           />
-          <p className="text-[11px] text-slate-500 mt-1">
-            Rapport/facture : ouvre la messagerie du téléphone (envoi manuel).
-          </p>
+          {!retourSav && (
+            <p className="text-[11px] text-slate-500 mt-1">
+              Rapport/facture : ouvre la messagerie du téléphone (envoi manuel).
+            </p>
+          )}
         </div>
 
         <div>
@@ -2266,19 +2301,26 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
             className="w-full border-2 border-slate-200 focus:border-blue-500 outline-none rounded-xl px-4 py-3 text-base"
           />
           <p className="text-[11px] text-slate-500 mt-1">
-            Reçoit le même mail (rapport + facture) en copie, en plus du client.
+            Reçoit le même mail ({retourSav ? 'rapport de retour SAV' : 'rapport + facture'}) en copie, en plus du client.
           </p>
         </div>
 
-        <div className="text-sm text-slate-700 space-y-1 pt-2">
-          <div>📄 Rapport d&apos;intervention (PDF)</div>
-          <div>🧾 Facture (PDF)</div>
-          <div className="text-xs text-slate-500 pt-1">
-            Avis Google : 1 seul SMS 24&nbsp;h après l&apos;intervention (pas de relance mail).
+        {retourSav ? (
+          <div className="text-sm text-slate-700 space-y-1 pt-2">
+            <div>🔁 Rapport de retour SAV (PDF) — mail intitulé « Retour SAV »</div>
+            <div className="text-xs text-slate-500 pt-1">Sous garantie : pas de facture ni de relance de paiement.</div>
           </div>
-        </div>
+        ) : (
+          <div className="text-sm text-slate-700 space-y-1 pt-2">
+            <div>📄 Rapport d&apos;intervention (PDF)</div>
+            <div>🧾 Facture (PDF)</div>
+            <div className="text-xs text-slate-500 pt-1">
+              Avis Google : 1 seul SMS 24&nbsp;h après l&apos;intervention (pas de relance mail).
+            </div>
+          </div>
+        )}
 
-        {(docsDispo.kbis || docsDispo.rib) && (
+        {!retourSav && (docsDispo.kbis || docsDispo.rib) && (
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 space-y-2">
             <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
               Pièces jointes optionnelles
@@ -2310,11 +2352,13 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
           </div>
         )}
 
-        <FactureRelanceModePicker
-          value={relanceMode}
-          onChange={setRelanceMode}
-          disabled={!!busy}
-        />
+        {!retourSav && (
+          <FactureRelanceModePicker
+            value={relanceMode}
+            onChange={setRelanceMode}
+            disabled={!!busy}
+          />
+        )}
       </div>
 
       {progress && (
@@ -2351,7 +2395,10 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
             {mailResult.alreadySent ? '⚠ Pas de nouvel envoi' : '✓ Transmission confirmée'}
           </p>
           <p>Destinataire : <strong>{mailResult.recipient}</strong></p>
-          {mailResult.attachments && (
+          {mailResult.attachments && retourSav && (
+            <p>Pièce jointe : rapport de retour SAV {mailResult.attachments.rapport ? '✓' : '✗'}</p>
+          )}
+          {mailResult.attachments && !retourSav && (
             <p>
               Pièces jointes : rapport {mailResult.attachments.rapport ? '✓' : '✗'}
               {' · '}facture {mailResult.attachments.facture ? '✓' : '✗'}
@@ -2382,7 +2429,7 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
           disabled={!!busy || !email || !nom.trim()}
           className={actionBtn(mailDone, 'bg-emerald-600 hover:bg-emerald-700')}
         >
-          {busy === 'mail' ? (progress || '⚙ Envoi…') : mailDone ? '✓ Mail envoyé au client' : '✉ Envoyer par mail'}
+          {busy === 'mail' ? (progress || '⚙ Envoi…') : mailDone ? '✓ Mail envoyé au client' : retourSav ? '✉ Envoyer le rapport SAV par mail' : '✉ Envoyer par mail'}
         </button>
 
         {mailDone && (
@@ -2396,14 +2443,16 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={handleSendSms}
-          disabled={!!busy || !telephone.trim() || !nom.trim()}
-          className={actionBtn(smsDone, 'bg-violet-600 hover:bg-violet-700')}
-        >
-          {busy === 'sms' ? (progress || '⚙ SMS…') : smsDone ? '✓ SMS préparé (messagerie)' : '📱 Envoyer rapport + facture par SMS'}
-        </button>
+        {!retourSav && (
+          <button
+            type="button"
+            onClick={handleSendSms}
+            disabled={!!busy || !telephone.trim() || !nom.trim()}
+            className={actionBtn(smsDone, 'bg-violet-600 hover:bg-violet-700')}
+          >
+            {busy === 'sms' ? (progress || '⚙ SMS…') : smsDone ? '✓ SMS préparé (messagerie)' : '📱 Envoyer rapport + facture par SMS'}
+          </button>
+        )}
 
         {!techOnlyMail && (
           <>
@@ -2413,7 +2462,7 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
               disabled={!!busy}
               className={actionBtn(siteDone, 'bg-blue-600 hover:bg-blue-700')}
             >
-              {busy === 'site' ? (progress || '⚙ Publication…') : siteDone ? '✓ Publié sur le site' : '🌐 Publier sur le site'}
+              {busy === 'site' ? (progress || '⚙ Publication…') : siteDone ? '✓ Publié sur le site' : retourSav ? '🌐 Publier le retour SAV sur le site' : '🌐 Publier sur le site'}
             </button>
 
             <button
@@ -2466,7 +2515,9 @@ function StepTermine({ interv, client, onRefresh, onError, techOnlyMail }: {
         <h1 className="text-2xl font-black text-emerald-800">Intervention terminée</h1>
         <p className="text-sm text-emerald-700 mt-2">
           {techOnlyMail
-            ? 'Tu peux encore envoyer le rapport et la facture par mail ou SMS (choix manuel).'
+            ? (interv.retour_sav
+              ? 'Tu peux encore envoyer le rapport de retour SAV par mail.'
+              : 'Tu peux encore envoyer le rapport et la facture par mail ou SMS (choix manuel).')
             : 'Tu peux encore déclencher mail, SMS client, site, GMB ou YouTube ci-dessous.'}
         </p>
       </div>

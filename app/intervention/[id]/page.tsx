@@ -580,7 +580,9 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
                 <div className="font-black text-lg">🚀 Mode Terrain</div>
                 <div className="text-xs opacity-90 mt-1">
                   {(intervention.terrain_step ?? 0) === 0
-                    ? 'Wizard guidé : photo avant → travaux → photo après → rapport → garanti → facture → signature → devis (option) → envoi'
+                    ? (intervention.retour_sav
+                      ? 'Retour SAV sous garantie : photos → rapport → signature du client → envoi « Retour SAV » + publication (sans facture)'
+                      : 'Wizard guidé : photo avant → travaux → photo après → rapport → garanti → facture → signature → devis (option) → envoi')
                     : `Reprise à l'étape ${(intervention.terrain_step ?? 0) + 1}/10`}
                 </div>
               </div>
@@ -792,6 +794,7 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
                     client_code_postal: client?.code_postal || null,
                     client_ville: client?.ville || null,
                     technicien_nom: technicien?.nom || null,
+                    retour_sav: !!intervention.retour_sav,
                   }}
                 />
               </div>

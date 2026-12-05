@@ -22,6 +22,8 @@ export interface HistoriqueIntervention {
   client_code_postal: string | null
   client_ville: string | null
   technicien_nom: string | null
+  /** Retour SAV : rapport intitulé « Rapport retour SAV ». */
+  retour_sav?: boolean | null
 }
 
 async function buildPdfBlob(i: HistoriqueIntervention): Promise<{ blob: Blob; filename: string } | null> {
@@ -55,10 +57,11 @@ async function buildPdfBlob(i: HistoriqueIntervention): Promise<{ blob: Blob; fi
     signatureLtdbUrl: ltdbSig,
     signatureClientUrl: accordSig.url,
     signatureClientDate: accordSig.date,
+    retourSav: !!i.retour_sav,
   })
 
   const blob = await pdfElementToBlob(element)
-  return { blob, filename: safeFilename('rapport', i.reference || ville || i.id) }
+  return { blob, filename: safeFilename(i.retour_sav ? 'rapport-retour-sav' : 'rapport', i.reference || ville || i.id) }
 }
 
 export default function InterventionRapportDownloadButton({
