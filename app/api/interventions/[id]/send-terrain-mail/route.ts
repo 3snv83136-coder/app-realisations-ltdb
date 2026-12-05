@@ -3,6 +3,7 @@ import { requireInterventionAccess } from "@/lib/intervention-access"
 import { getSupabaseOrNull, patchClient, upsertClient } from "@/lib/supabase"
 import { generateTerrainPdfsOnServer } from "@/lib/terrain-pdf-server"
 import { resendErrorHint } from "@/lib/email-utils"
+import { sendRetourSavMail } from "@/lib/sav-mail"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 120
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const { data: interv } = await sb
     .from("interventions")
-    .select("id, client_id, ville, code_postal, rapport_json")
+    .select("id, client_id, ville, code_postal, rapport_json, retour_sav")
     .eq("id", interventionId)
     .maybeSingle()
 
@@ -107,6 +108,20 @@ export async function POST(req: NextRequest, { params }: Params) {
       { error: `Génération PDF : ${e instanceof Error ? e.message : String(e)}` },
       { status: 500 },
     )
+  }
+
+  // Retour SAV : rapport seul (pas de facture), mail intitulé « Retour SAV ».
+  if (interv.retour_sav === true) {
+    const sav = await sendRetourSavMail({
+      sb,
+      interventionId,
+      clientEmail,
+      clientNom: nom,
+      ccEmail: body.ccEmail,
+      forceResend: !!body.forceResend,
+    })
+    if (!sav.ok) return NextResponse.json({ error: sav.error }, { status: sav.status })
+    return NextResponse.json(sav)
   }
 
   const notifyUrl = new URL("/api/notify-rapport-facture", req.nextUrl.origin)

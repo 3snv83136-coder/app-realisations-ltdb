@@ -20,9 +20,11 @@ export type GenerateTerrainPdfsInput = {
 
 export type GenerateTerrainPdfsResult = {
   rapport_url: string
-  facture_url: string
+  /** null pour un retour SAV (pas de facture). */
+  facture_url: string | null
   rapport_bytes: number
   facture_bytes: number
+  retour_sav: boolean
 }
 
 async function uploadPdf(
@@ -70,7 +72,7 @@ export async function generateTerrainPdfsOnServer(input: GenerateTerrainPdfsInpu
 
   const { data: interv, error: intErr } = await sb
     .from("interventions")
-    .select("id, reference, type_intervention, adresse_chantier, ville, code_postal, date_realisee, date_prevue, agence, rapport_json, photos_urls, photos_legendes, pdf_rapport_url, technicien_id, client_id, client_final_nom")
+    .select("id, reference, type_intervention, adresse_chantier, ville, code_postal, date_realisee, date_prevue, agence, rapport_json, photos_urls, photos_legendes, pdf_rapport_url, technicien_id, client_id, client_final_nom, retour_sav")
     .eq("id", interventionId)
     .single()
 
@@ -107,8 +109,10 @@ export async function generateTerrainPdfsOnServer(input: GenerateTerrainPdfsInpu
     .order("created_at", { ascending: false })
     .range(0, 0)
 
+  // Retour SAV : intervention sous garantie, rapport seul (pas de facture).
+  const retourSav = interv.retour_sav === true
   const facture = factures?.[0]
-  if (!facture?.payload) throw new Error("Facture introuvable")
+  if (!retourSav && !facture?.payload) throw new Error("Facture introuvable")
 
   const { data: accord } = await sb
     .from("accords_intervention")
@@ -159,12 +163,24 @@ export async function generateTerrainPdfsOnServer(input: GenerateTerrainPdfsInpu
       signatureLtdbUrl,
       signatureClientUrl,
       signatureClientDate: (accord?.valide_at as string) || sigFromRapport?.valide_at || null,
+      retourSav,
     }) as ReactElement,
   )
 
   const rapportBuffer = Buffer.from(rapportBuf)
   if (!pdfBufferHasText(rapportBuffer)) {
     throw new Error("PDF rapport vide (aucun texte détecté après génération)")
+  }
+
+  if (retourSav || !facture?.payload) {
+    const rapport_url = await uploadPdf(sb, interventionId, "rapport", rapportBuffer)
+    return {
+      rapport_url,
+      facture_url: null,
+      rapport_bytes: rapportBuf.byteLength,
+      facture_bytes: 0,
+      retour_sav: true,
+    }
   }
 
   const adresseLine1 = clientRow?.adresse || (interv.adresse_chantier as string) || ""
@@ -215,6 +231,7 @@ export async function generateTerrainPdfsOnServer(input: GenerateTerrainPdfsInpu
     facture_url,
     rapport_bytes: rapportBuf.byteLength,
     facture_bytes: factureBuf.byteLength,
+    retour_sav: false,
   }
 }
 

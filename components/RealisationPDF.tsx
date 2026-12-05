@@ -5,6 +5,7 @@ import { LTDB_EMETTEUR } from "@/lib/emetteur"
 import { getClientSignatureForPdf, LTDB_SIGNATURE_PATH } from "@/lib/rapport-signatures"
 import { PdfBanner, PDF_C, PDF_BANNER_HEIGHT } from "./PdfBranding"
 import type { RapportData, RapportDevisLine, StatutTechnique } from "@/lib/types-documents"
+import { SAV_MENTION_GARANTIE } from "@/lib/retour-sav"
 
 /* ============ CHARTE (alignée facture / devis) ============ */
 const C = {
@@ -433,6 +434,8 @@ export interface PDFProps {
   /** Signature client (accord validé) */
   signatureClientUrl?: string | null
   signatureClientDate?: string | null
+  /** Retour SAV (au titre de la garantie) : titre et mention dédiés, pas de facture. */
+  retourSav?: boolean
 }
 
 /* ============ HELPERS ============ */
@@ -600,6 +603,7 @@ export function RealisationDocument({
   signatureLtdbUrl,
   signatureClientUrl,
   signatureClientDate,
+  retourSav = false,
 }: PDFProps) {
   const ref = reference || rapport.reference || `LTDB-${dateIntervention.replace(/-/g, '')}`
   const hasPhotos = (photos?.length ?? 0) > 0
@@ -664,7 +668,7 @@ export function RealisationDocument({
     <Document>
       {/* ============ RAPPORT (flow sur plusieurs pages) ============ */}
       <Page size="A4" style={s.page}>
-        <Header refNum={ref} phone={phone} />
+        <Header refNum={ref} phone={phone} title={retourSav ? 'RETOUR SAV' : 'RAPPORT'} />
 
         <View style={s.content}>
           {/* Client + métadonnées (style facture) */}
@@ -704,6 +708,16 @@ export function RealisationDocument({
               </View>
             </View>
           </View>
+
+          {retourSav ? (
+            <View
+              style={[s.garantieBlock, { borderColor: C.greenBorder, backgroundColor: C.tealSoft, marginBottom: 12 }]}
+              wrap={false}
+            >
+              <Text style={[s.garantieTitle, { color: C.teal }]}>Retour SAV — intervention sous garantie</Text>
+              <Text style={s.garantieText}>{SAV_MENTION_GARANTIE}</Text>
+            </View>
+          ) : null}
 
           {rapport.objet ? (
             <Text style={s.objet}>
@@ -927,6 +941,7 @@ export function RealisationDocument({
               signatureLtdbUrl={ltdbSigUrl}
               signatureClientUrl={signatureClientUrl}
               signatureClientDate={signatureClientDate}
+              {...(retourSav ? { clientHead: 'Client — Retour SAV validé' } : {})}
             />
           </View>
         </View>
