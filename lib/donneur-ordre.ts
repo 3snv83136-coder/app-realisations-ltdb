@@ -13,7 +13,7 @@ export const DONNEUR_ORDRE_TYPES: readonly DonneurOrdreType[] = ['syndic', 'pres
 
 export const DONNEUR_ORDRE_LABELS: Record<DonneurOrdreType, string> = {
   syndic: 'Syndic',
-  prestataire: 'Prestataire de service',
+  prestataire: 'Prestataire',
 }
 
 /** Snapshot stocké dans le payload facture et passé au rapport PDF. */

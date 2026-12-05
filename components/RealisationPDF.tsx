@@ -834,7 +834,7 @@ export function RealisationDocument({
               <View style={s.partiesRow} wrap={false}>
                 <View style={[s.partyCard, { borderColor: C.navy }]}>
                   <View style={[s.partyHead, { backgroundColor: C.navy }]}>
-                    <Text style={s.partyHeadTxt}>Donneur d&apos;ordre · {donneurOrdreLabel(donneurOrdre.type)}</Text>
+                    <Text style={s.partyHeadTxt}>{donneurOrdreLabel(donneurOrdre.type)}</Text>
                   </View>
                   <View style={s.partyBody}>
                     <Text style={s.partyName}>{donneurOrdre.nom || '—'}</Text>
