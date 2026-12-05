@@ -10,7 +10,14 @@ import {
   type FactureRelanceMode,
 } from "@/lib/facture-relance"
 import { planifierAvisRelances } from "@/lib/avis-relance"
-import { buildRapportFactureHtml } from "@/lib/rapport-facture-message"
+import {
+  buildRapportFactureHtml,
+  buildRapportFactureProHtml,
+  buildRapportFactureProSubject,
+  type RapportFactureProCtx,
+} from "@/lib/rapport-facture-message"
+import { loadDonneurOrdre } from "@/lib/donneur-ordre"
+import { buildAdresseChantierLine } from "@/lib/facture-adresse-chantier"
 import { getSupabaseOrNull } from "@/lib/supabase"
 import { getTelPrincipal } from "@/lib/parametres"
 import { getGoogleReviewUrl } from "@/lib/review-url"
@@ -86,7 +93,7 @@ export async function POST(req: NextRequest) {
 
   const { data: interv, error: intErr } = await sb
     .from('interventions')
-    .select('id, reference, type_intervention, ville, date_realisee, date_prevue, agence, client_id, technicien_id, pdf_rapport_url, rapport_json, mail_envoye_at')
+    .select('id, reference, type_intervention, adresse_chantier, code_postal, ville, date_realisee, date_prevue, agence, client_id, technicien_id, pdf_rapport_url, rapport_json, mail_envoye_at')
     .eq('id', interventionId)
     .single()
   if (intErr || !interv) {
@@ -278,9 +285,12 @@ export async function POST(req: NextRequest) {
   const dateFacture = facture.date_emission || dateInterv
 
   const tel = await getTelPrincipal()
+  // Syndic / prestataire : mail professionnel et direct, sans relances d'avis Google
+  // (le donneur d'ordre n'est pas le client qui a vécu l'intervention).
+  const donneurOrdre = await loadDonneurOrdre(sb, interventionId)
   // Mail sans CTA avis. Relances avis planifiées à part (mail J+1 → SMS J+2 → mail J+4 → mail J+7).
   const includeReview = false
-  const skipAvisSms = body.skipReviews === true
+  const skipAvisSms = body.skipReviews === true || !!donneurOrdre
 
   const reviewUrl = await getGoogleReviewUrl()
 
@@ -324,7 +334,35 @@ export async function POST(req: NextRequest) {
   const listePieces = pieces.length === 1
     ? pieces[0]
     : `${pieces.slice(0, -1).join(", ")} et ${pieces[pieces.length - 1]}`
-  const subject = `Votre ${listePieces}${factureNum ? ` ${factureNum}` : ''}${ville ? ` — ${ville}` : ''}`
+  const adresseIntervention = buildAdresseChantierLine({
+    adresse: interv.adresse_chantier,
+    codePostal: interv.code_postal,
+    ville,
+  }) || ville
+  const proCtx: RapportFactureProCtx | null = donneurOrdre
+    ? {
+        donneurType: donneurOrdre.type,
+        donneurNom: clientNom,
+        clientFinalNom: donneurOrdre.client_final_nom,
+        adresseIntervention,
+        referenceOrdre: donneurOrdre.reference,
+        typeIntervention: interv.type_intervention || 'Intervention',
+        technicienNom,
+        dateIntervention: dateInterv,
+        reference,
+        factureNumero: factureNum,
+        totalTTC,
+        echeance: facture.echeance,
+        factureReglee,
+        tel,
+        accordJoint: !!accordB64,
+        attestationJointe: !!attestationB64,
+        attestationNumero,
+      }
+    : null
+  const subject = proCtx
+    ? buildRapportFactureProSubject(proCtx)
+    : `Votre ${listePieces}${factureNum ? ` ${factureNum}` : ''}${ville ? ` — ${ville}` : ''}`
 
   let adminExtras: { filename: string; content: string }[] = []
   try {
@@ -341,7 +379,7 @@ export async function POST(req: NextRequest) {
     to: recipient,
     ...(ccEmail ? { cc: [ccEmail] } : {}),
     subject,
-    html: buildRapportFactureHtml({
+    html: proCtx ? buildRapportFactureProHtml(proCtx) : buildRapportFactureHtml({
       clientNom, technicienNom, ville, dateIntervention: dateInterv,
       reference, factureNumero: factureNum, totalTTC, reviewUrl, stopUrl, tel,
       factureReglee,

@@ -1,3 +1,4 @@
+import { loadDonneurOrdre } from "@/lib/donneur-ordre"
 import { NextRequest, NextResponse } from "next/server"
 import { getSupabaseOrNull } from "@/lib/supabase"
 import { buildFactureFromRapport } from "@/lib/rapportToFacture"
@@ -59,6 +60,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     type_intervention: interv.type_intervention || null,
     date_intervention: interv.date_realisee || interv.date_prevue || null,
     reference: interv.reference || null,
+    donneur_ordre: await loadDonneurOrdre(sb, interventionId),
   })
 
   return NextResponse.json({ prefill, agence: interv.agence })

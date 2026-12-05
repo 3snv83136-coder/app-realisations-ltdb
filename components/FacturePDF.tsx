@@ -6,6 +6,7 @@ import { MENTION_TVA_FRANCHISE } from "@/lib/accord/blocs-legaux"
 import { resolveAdresseChantierAffichee } from "@/lib/facture-adresse-chantier"
 import { PdfBanner, PDF_C, PDF_BANNER_HEIGHT } from "./PdfBranding"
 import type { Agence } from "@/lib/agences"
+import { donneurOrdreLabel, readDonneurOrdre, type DonneurOrdreInfo } from "@/lib/donneur-ordre"
 
 export type { Agence } from "@/lib/agences"
 export { AGENCES } from "@/lib/agences"
@@ -74,6 +75,35 @@ const s = StyleSheet.create({
   metaK: { color: C.muted, fontSize: 9 },
   metaV: { color: C.text, fontSize: 9, fontFamily: 'Helvetica-Bold' },
   metaVRegle: { color: C.green },
+
+  /* Syndic / prestataire : deux grands blocs d'adresses + bandeau méta */
+  partiesRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 },
+  partyCard: { width: '49%', borderWidth: 1.2, borderRadius: 8, overflow: 'hidden' },
+  partyCardDonneur: { borderColor: C.navy },
+  partyCardLieu: { borderColor: C.red },
+  partyHead: { paddingVertical: 6, paddingHorizontal: 12 },
+  partyHeadDonneur: { backgroundColor: C.navy },
+  partyHeadLieu: { backgroundColor: C.red },
+  partyHeadTxt: {
+    color: C.white, fontFamily: 'Helvetica-Bold', fontSize: 8.5,
+    textTransform: 'uppercase', letterSpacing: 0.8,
+  },
+  partyBody: { paddingVertical: 9, paddingHorizontal: 12 },
+  partyBodyLieu: { backgroundColor: '#fdf3f2' },
+  partyName: { color: C.navy, fontFamily: 'Helvetica-Bold', fontSize: 13, marginBottom: 4 },
+  partyLine: { color: C.text, fontSize: 10, lineHeight: 1.45 },
+  partySmall: { color: C.muted, fontSize: 8.5, marginTop: 3 },
+  lieuKicker: { color: C.muted, fontSize: 8.5, marginBottom: 2 },
+  lieuNom: { color: C.text, fontFamily: 'Helvetica-Bold', fontSize: 11, marginBottom: 5 },
+  lieuAdresse: { color: C.navy, fontFamily: 'Helvetica-Bold', fontSize: 14, lineHeight: 1.3 },
+  metaStrip: {
+    flexDirection: 'row', borderWidth: 1, borderColor: C.line, borderRadius: 8,
+    marginBottom: 12,
+  },
+  metaCell: { flex: 1, paddingVertical: 6, paddingHorizontal: 10, borderRightWidth: 0.75, borderRightColor: C.lineSoft },
+  metaCellLast: { borderRightWidth: 0 },
+  metaCellK: { color: C.muted, fontSize: 7.5, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 2 },
+  metaCellV: { color: C.text, fontSize: 9.5, fontFamily: 'Helvetica-Bold' },
 
   /* Objet */
   objet: { fontSize: 9.5, marginBottom: 8, lineHeight: 1.5 },
@@ -200,6 +230,8 @@ export interface FactureData {
   operation_nature?: 'prestations_de_services' | 'livraisons_de_biens' | 'biens_et_services'
   /** Mention e-facturation : option pour le paiement de la TVA d'après les débits. */
   tva_paiement_debits_optie?: boolean
+  /** Syndic / prestataire de service : facture au donneur d'ordre + lieu d'intervention en grand. */
+  donneur_ordre?: DonneurOrdreInfo | null
 }
 
 export interface FactureEmetteurData extends EmetteurData {
@@ -279,6 +311,8 @@ export function FactureDocument({ emetteur, client, facture, phone }: FacturePDF
     client.adresseChantier || facture.adresse_chantier,
     client.adresseLignes || [],
   )
+  const donneurOrdre = readDonneurOrdre(facture.donneur_ordre)
+  const clientSurPlace = client.nomFinal || donneurOrdre?.client_final_nom || ''
 
   const totalHT = facture.lignes.reduce((sum, l) => {
     if (l.inclus) return sum
@@ -300,50 +334,106 @@ export function FactureDocument({ emetteur, client, facture, phone }: FacturePDF
         </View>
 
         <View style={s.content}>
-          {/* ===== Client + métadonnées ===== */}
-          <View style={s.infoRow} wrap={false}>
-            <View style={s.billTo}>
-              <Text style={s.sectionLabel}>Facturé à</Text>
-              <Text style={s.clientName}>{client.nom}</Text>
-              {client.nomFinal ? (
-                <Text style={s.clientLine}>Client concerné : {client.nomFinal}</Text>
-              ) : null}
-              {client.adresseLignes.map((l, i) => (
-                <Text key={i} style={s.clientLine}>{l}</Text>
-              ))}
-              {client.siret ? <Text style={s.clientLine}>SIRET {client.siret}</Text> : null}
-              {clientSiren ? <Text style={s.clientLine}>SIREN du client : {clientSiren}</Text> : null}
-              {adresseChantierAffichee ? (
-                <>
-                  <Text style={s.clientLabel}>Adresse du chantier :</Text>
-                  <Text style={s.clientLine}>{adresseChantierAffichee}</Text>
-                </>
-              ) : null}
-            </View>
-            <View style={s.metaBox}>
-              <View style={s.metaRow}>
-                <Text style={s.metaK}>Date</Text>
-                <Text style={s.metaV}>{dateFmt}</Text>
-              </View>
-              <View style={s.metaRow}>
-                <Text style={s.metaK}>Échéance</Text>
-                <Text style={[s.metaV, isRegle ? s.metaVRegle : {}]}>{echeanceVal}</Text>
-              </View>
-              {facture.reference_dossier ? (
-                <View style={[s.metaRow, s.metaRowLast]}>
-                  <Text style={s.metaK}>Réf.</Text>
-                  <Text style={s.metaV}>{facture.reference_dossier}</Text>
-                </View>
-              ) : (
-                emetteur.agence ? (
-                  <View style={[s.metaRow, s.metaRowLast]}>
-                    <Text style={s.metaK}>Agence</Text>
-                    <Text style={s.metaV}>{emetteur.agence}</Text>
+          {/* ===== Syndic / prestataire : donneur d'ordre + lieu d'intervention ===== */}
+          {donneurOrdre ? (
+            <>
+              <View style={s.partiesRow} wrap={false}>
+                <View style={[s.partyCard, s.partyCardDonneur]}>
+                  <View style={[s.partyHead, s.partyHeadDonneur]}>
+                    <Text style={s.partyHeadTxt}>Facturé à · {donneurOrdreLabel(donneurOrdre.type)}</Text>
                   </View>
-                ) : null
-              )}
+                  <View style={s.partyBody}>
+                    <Text style={s.partyName}>{client.nom}</Text>
+                    {client.adresseLignes.map((l, i) => (
+                      <Text key={i} style={s.partyLine}>{l}</Text>
+                    ))}
+                    {client.siret ? <Text style={s.partySmall}>SIRET {client.siret}</Text> : null}
+                  </View>
+                </View>
+                <View style={[s.partyCard, s.partyCardLieu]}>
+                  <View style={[s.partyHead, s.partyHeadLieu]}>
+                    <Text style={s.partyHeadTxt}>Adresse d&apos;intervention</Text>
+                  </View>
+                  <View style={[s.partyBody, s.partyBodyLieu]}>
+                    {clientSurPlace ? (
+                      <>
+                        <Text style={s.lieuKicker}>Chez</Text>
+                        <Text style={s.lieuNom}>{clientSurPlace}</Text>
+                      </>
+                    ) : null}
+                    <Text style={s.lieuAdresse}>{adresseChantierAffichee || '—'}</Text>
+                  </View>
+                </View>
+              </View>
+              <View style={s.metaStrip} wrap={false}>
+                <View style={s.metaCell}>
+                  <Text style={s.metaCellK}>Date</Text>
+                  <Text style={s.metaCellV}>{dateFmt}</Text>
+                </View>
+                <View style={s.metaCell}>
+                  <Text style={s.metaCellK}>Échéance</Text>
+                  <Text style={[s.metaCellV, isRegle ? s.metaVRegle : {}]}>{echeanceVal}</Text>
+                </View>
+                <View style={[s.metaCell, donneurOrdre.reference ? {} : s.metaCellLast]}>
+                  <Text style={s.metaCellK}>Réf. dossier</Text>
+                  <Text style={s.metaCellV}>{facture.reference_dossier || emetteur.agence || '—'}</Text>
+                </View>
+                {donneurOrdre.reference ? (
+                  <View style={[s.metaCell, s.metaCellLast]}>
+                    <Text style={s.metaCellK}>N° ordre de service</Text>
+                    <Text style={s.metaCellV}>{donneurOrdre.reference}</Text>
+                  </View>
+                ) : null}
+              </View>
+            </>
+          ) : (
+            <>
+            {/* ===== Client + métadonnées ===== */}
+            <View style={s.infoRow} wrap={false}>
+              <View style={s.billTo}>
+                <Text style={s.sectionLabel}>Facturé à</Text>
+                <Text style={s.clientName}>{client.nom}</Text>
+                {client.nomFinal ? (
+                  <Text style={s.clientLine}>Client concerné : {client.nomFinal}</Text>
+                ) : null}
+                {client.adresseLignes.map((l, i) => (
+                  <Text key={i} style={s.clientLine}>{l}</Text>
+                ))}
+                {client.siret ? <Text style={s.clientLine}>SIRET {client.siret}</Text> : null}
+                {clientSiren ? <Text style={s.clientLine}>SIREN du client : {clientSiren}</Text> : null}
+                {adresseChantierAffichee ? (
+                  <>
+                    <Text style={s.clientLabel}>Adresse du chantier :</Text>
+                    <Text style={s.clientLine}>{adresseChantierAffichee}</Text>
+                  </>
+                ) : null}
+              </View>
+              <View style={s.metaBox}>
+                <View style={s.metaRow}>
+                  <Text style={s.metaK}>Date</Text>
+                  <Text style={s.metaV}>{dateFmt}</Text>
+                </View>
+                <View style={s.metaRow}>
+                  <Text style={s.metaK}>Échéance</Text>
+                  <Text style={[s.metaV, isRegle ? s.metaVRegle : {}]}>{echeanceVal}</Text>
+                </View>
+                {facture.reference_dossier ? (
+                  <View style={[s.metaRow, s.metaRowLast]}>
+                    <Text style={s.metaK}>Réf.</Text>
+                    <Text style={s.metaV}>{facture.reference_dossier}</Text>
+                  </View>
+                ) : (
+                  emetteur.agence ? (
+                    <View style={[s.metaRow, s.metaRowLast]}>
+                      <Text style={s.metaK}>Agence</Text>
+                      <Text style={s.metaV}>{emetteur.agence}</Text>
+                    </View>
+                  ) : null
+                )}
+              </View>
             </View>
-          </View>
+            </>
+          )}
 
           {/* ===== Objet ===== */}
           {facture.objet ? (

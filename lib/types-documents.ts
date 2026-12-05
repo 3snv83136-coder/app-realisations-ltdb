@@ -111,6 +111,10 @@ export interface RapportData {
   devis?: RapportDevis | null
   reference?: string
   garantie_intervention?: RapportGarantie | null
+  /** Consignes données sur place (usage, sécurité, entretien) — une phrase par consigne. */
+  consignes?: string[]
+  /** Réserves / limites de l'intervention — une phrase par réserve. */
+  restrictions?: string[]
 }
 
 /* ─── SEO de publication (interventions.seo_json) ─── */

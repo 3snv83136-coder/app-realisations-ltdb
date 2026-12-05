@@ -1,4 +1,5 @@
 'use client'
+import { donneurOrdreLabel, type DonneurOrdreType } from '@/lib/donneur-ordre'
 import { useEffect, useMemo, useRef, useState } from "react"
 import { interventionFicheHref } from "@/lib/types-intervention"
 import Link from "next/link"
@@ -52,6 +53,7 @@ type InterventionRow = {
   client_nom: string | null
   client_final_nom?: string | null
   retour_sav?: boolean | null
+  donneur_ordre_type?: string | null
   motif_annulation?: string | null
   client_email: string | null
   client_telephone: string | null
@@ -570,6 +572,12 @@ function InterventionCard({
           {i.retour_sav && (
             <span className="inline-block text-[10px] font-bold text-violet-800 bg-violet-100 border border-violet-300 rounded-full px-2 py-0.5">SAV</span>
           )}
+          {i.donneur_ordre_type === 'syndic' && (
+            <span className="inline-block text-[10px] font-bold text-sky-800 bg-sky-100 border border-sky-300 rounded-full px-2 py-0.5">SYNDIC</span>
+          )}
+          {i.donneur_ordre_type === 'prestataire' && (
+            <span className="inline-block text-[10px] font-bold text-sky-800 bg-sky-100 border border-sky-300 rounded-full px-2 py-0.5">PRESTA</span>
+          )}
           {!compact && (
             <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${STATUT_BADGE[i.statut]}`}>
               {STATUT_LABEL[i.statut]}
@@ -707,6 +715,9 @@ function NouvelleInterventionModal({
   const [clientId, setClientId] = useState<string | null>(null)
   const [clientNom, setClientNom] = useState('')
   const [clientFinalNom, setClientFinalNom] = useState('')
+  // Syndic / prestataire de service : donneur d'ordre facturé ≠ client sur place
+  const [donneurOrdreType, setDonneurOrdreType] = useState<DonneurOrdreType | null>(null)
+  const [referenceOrdre, setReferenceOrdre] = useState('')
   const [clientEmail, setClientEmail] = useState('')
   const [clientTel, setClientTel] = useState('')
   const [clientAdresse, setClientAdresse] = useState('')
@@ -846,13 +857,22 @@ function NouvelleInterventionModal({
     if (!clientNom.trim()) { setError('Nom du client requis'); return }
     if (!typeIntervention) { setError("Type d'intervention requis"); return }
     if (modesPaiement.length === 0) { setError('Choisis au moins un mode de paiement (CB, virement ou espèces)'); return }
+    if (donneurOrdreType) {
+      if (!clientFinalNom.trim()) { setError("Nom du client chez qui tu interviens requis (syndic / prestataire)"); return }
+      if (!adresseChantier.trim() || !(villeChantier.trim() || cpChantier.trim())) {
+        setError("Adresse d'intervention requise : c'est l'adresse du client, pas celle du " + (donneurOrdreType === 'syndic' ? 'syndic' : 'prestataire'))
+        return
+      }
+    }
     const creneauCheck = validateCreneau(heurePrevue, heureFinPrevue)
     if (!creneauCheck.ok) { setError(creneauCheck.error); return }
     setSubmitting(true); setError('')
 
-    const adresse = chantierIdem ? clientAdresse : adresseChantier
-    const ville = chantierIdem ? clientVille : villeChantier
-    const cp = chantierIdem ? clientCP : cpChantier
+    // Syndic / prestataire : l'adresse d'intervention est toujours saisie à part.
+    const memeAdresse = chantierIdem && !donneurOrdreType
+    const adresse = memeAdresse ? clientAdresse : adresseChantier
+    const ville = memeAdresse ? clientVille : villeChantier
+    const cp = memeAdresse ? clientCP : cpChantier
 
     try {
       const res = await fetch('/api/interventions', {
@@ -881,6 +901,8 @@ function NouvelleInterventionModal({
           duree_estimee_min: dureeMin ? Number(dureeMin) : null,
           urgence,
           retour_sav: retourSav,
+          donneur_ordre_type: donneurOrdreType,
+          reference_ordre: donneurOrdreType ? (referenceOrdre.trim() || null) : null,
           prix_prevu: prixPrevu ? Number(prixPrevu) : null,
           canal_acquisition: canalAcquisition || null,
           mode_paiement: serializeModesPaiement(modesPaiement),
@@ -988,6 +1010,43 @@ function NouvelleInterventionModal({
               Remplis les <strong>deux blocs</strong> : société qui commande + client chez qui tu interviens.
             </p>
 
+            <div className="rounded-xl border-2 border-sky-300 bg-sky-50 p-3">
+              <div className="text-xs font-black uppercase tracking-wider text-sky-900 mb-2">
+                Intervention commandée par
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { key: null, label: '👤 Particulier' },
+                  { key: 'syndic', label: '🏢 Syndic' },
+                  { key: 'prestataire', label: '🤝 Prestataire' },
+                ] as { key: DonneurOrdreType | null; label: string }[]).map(opt => {
+                  const on = donneurOrdreType === opt.key
+                  return (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => {
+                        setDonneurOrdreType(opt.key)
+                        if (opt.key) setChantierIdem(false)
+                      }}
+                      className={`p-2.5 rounded-lg border-2 text-sm font-bold transition ${
+                        on ? 'border-sky-600 bg-sky-600 text-white' : 'border-sky-200 bg-white text-sky-900 hover:border-sky-400'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
+              {donneurOrdreType && (
+                <p className="text-[11px] text-sky-900/80 mt-2">
+                  Facture adressée au {donneurOrdreType === 'syndic' ? 'syndic' : 'prestataire'}, avec en gros l&apos;adresse d&apos;intervention du client.
+                  Rapport technique et mail pro.
+                </p>
+              )}
+            </div>
+
             <div className="bg-emerald-50 border-2 border-emerald-200 rounded-xl p-3 space-y-2">
               <label className="block text-sm">
                 <span className="text-xs uppercase tracking-wide text-emerald-900 font-bold">
@@ -1046,10 +1105,12 @@ function NouvelleInterventionModal({
 
             <div className="rounded-xl border-2 border-slate-200 bg-slate-50 p-3 space-y-3">
               <div className="text-xs font-black uppercase tracking-wider text-slate-600">
-                1 · Donneur d&apos;ordre (société qui te commande)
+                {donneurOrdreType
+                  ? `1 · ${donneurOrdreLabel(donneurOrdreType)} (facturé)`
+                  : <>1 · Donneur d&apos;ordre (société qui te commande)</>}
               </div>
               <ClientAutocomplete
-                label="Nom du donneur d'ordre *"
+                label={donneurOrdreType === 'syndic' ? 'Nom du syndic *' : donneurOrdreType === 'prestataire' ? 'Nom du prestataire *' : "Nom du donneur d'ordre *"}
                 value={clientNom}
                 onTextChange={v => { setClientNom(v); setClientId(null) }}
                 onSelect={c => {
@@ -1106,17 +1167,35 @@ function NouvelleInterventionModal({
                   className="w-full border-2 border-amber-300 focus:border-amber-600 outline-none rounded-lg px-3 py-2.5 mt-1 bg-white text-base font-semibold"
                 />
               </label>
+              {donneurOrdreType && (
+                <label className="block text-sm">
+                  <span className="text-xs uppercase tracking-wide text-amber-900 font-bold">N° ordre de service / bon de commande</span>
+                  <input
+                    type="text"
+                    value={referenceOrdre}
+                    onChange={e => setReferenceOrdre(e.target.value)}
+                    placeholder="Ex. OS-2026-0412 (facultatif)"
+                    autoComplete="off"
+                    maxLength={80}
+                    className="w-full border-2 border-amber-300 focus:border-amber-600 outline-none rounded-lg px-3 py-2 mt-1 bg-white text-sm"
+                  />
+                </label>
+              )}
             </div>
           </section>
 
           {/* Chantier */}
           <section className="space-y-3 pt-3 border-t border-slate-100">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Adresse chantier</h3>
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input type="checkbox" checked={chantierIdem} onChange={e => setChantierIdem(e.target.checked)} />
-              Identique à l&apos;adresse du client
-            </label>
-            {!chantierIdem && (
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              {donneurOrdreType ? "Adresse d'intervention (chez le client) *" : 'Adresse chantier'}
+            </h3>
+            {!donneurOrdreType && (
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={chantierIdem} onChange={e => setChantierIdem(e.target.checked)} />
+                Identique à l&apos;adresse du client
+              </label>
+            )}
+            {(!chantierIdem || !!donneurOrdreType) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field label="Adresse chantier" value={adresseChantier} onChange={setAdresseChantier} />
                 <label className="block text-sm">

@@ -1,3 +1,4 @@
+import { cleanReferenceOrdre, parseDonneurOrdreType } from '@/lib/donneur-ordre'
 import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { technicienFilterForSession } from "@/lib/intervention-access"
@@ -47,6 +48,10 @@ type CreateInterventionBody = {
   mode_paiement?: string | null
   /** Retour chez le client en SAV (statistiques). */
   retour_sav?: boolean
+  /** Intervention commandée par un syndic ou un prestataire de service. */
+  donneur_ordre_type?: string | null
+  /** N° d'ordre de service / bon de commande. */
+  reference_ordre?: string | null
 }
 
 function buildReference(date_prevue?: string | null, heure_prevue?: string | null): string {
@@ -102,7 +107,7 @@ export async function GET(req: NextRequest) {
 
   let query = sb
     .from('interventions')
-    .select('id, reference, client_id, client_final_nom, technicien_id, agence, type_intervention, adresse_chantier, ville, code_postal, date_prevue, heure_prevue, heure_fin_prevue, duree_estimee_min, date_realisee, urgence, statut, prix_prevu, notes_internes, publie_slug, canal_acquisition, terrain_step, retour_sav, motif_annulation, created_at, updated_at')
+    .select('id, reference, client_id, client_final_nom, technicien_id, agence, type_intervention, adresse_chantier, ville, code_postal, date_prevue, heure_prevue, heure_fin_prevue, duree_estimee_min, date_realisee, urgence, statut, prix_prevu, notes_internes, publie_slug, canal_acquisition, terrain_step, retour_sav, motif_annulation, donneur_ordre_type, created_at, updated_at')
     .order('date_prevue', { ascending: true, nullsFirst: false })
     .order('heure_prevue', { ascending: true, nullsFirst: false })
     // range() au lieu de limit() : limit + order drop la ligne la plus
@@ -117,7 +122,7 @@ export async function GET(req: NextRequest) {
   if (to) query = query.lte('date_prevue', to)
 
   let { data: interventions, error } = await query
-  if (error && /heure_fin_prevue|retour_sav|motif_annulation/.test(error.message || '')) {
+  if (error && /heure_fin_prevue|retour_sav|motif_annulation|donneur_ordre_type/.test(error.message || '')) {
     const fallback = sb
       .from('interventions')
       .select('id, reference, client_id, client_final_nom, technicien_id, agence, type_intervention, adresse_chantier, ville, code_postal, date_prevue, heure_prevue, duree_estimee_min, date_realisee, urgence, statut, prix_prevu, notes_internes, publie_slug, canal_acquisition, terrain_step, created_at, updated_at')
@@ -137,6 +142,7 @@ export async function GET(req: NextRequest) {
       heure_fin_prevue: null,
       retour_sav: false,
       motif_annulation: null,
+      donneur_ordre_type: null,
     }))
     error = retry.error
   }
@@ -268,6 +274,8 @@ export async function POST(req: NextRequest) {
     ? body.client_final_nom.trim()
     : null
 
+  const donneurOrdreType = parseDonneurOrdreType(body.donneur_ordre_type)
+
   const baseRow: Record<string, unknown> = {
     client_id: clientId,
     client_final_nom: clientFinalNom,
@@ -288,6 +296,8 @@ export async function POST(req: NextRequest) {
     canal_acquisition: canalClean,
     mode_paiement: modePaiementClean,
     retour_sav: body.retour_sav === true,
+    donneur_ordre_type: donneurOrdreType,
+    reference_ordre: donneurOrdreType ? cleanReferenceOrdre(body.reference_ordre) : null,
   }
 
   let inserted: ({ id: string; technicien_id: string | null } & Record<string, unknown>) | null = null
@@ -322,6 +332,8 @@ export async function POST(req: NextRequest) {
       || msg.includes('heure_fin_prevue')
       || msg.includes('client_final_nom')
       || msg.includes('retour_sav')
+      || msg.includes('donneur_ordre_type')
+      || msg.includes('reference_ordre')
     ) {
       // Ancienne contrainte mono-mode (migration 030 absente) : garder le 1er mode.
       if (
@@ -337,6 +349,10 @@ export async function POST(req: NextRequest) {
       if (msg.includes('heure_fin_prevue')) strippedCols.add('heure_fin_prevue')
       if (msg.includes('client_final_nom')) strippedCols.add('client_final_nom')
       if (msg.includes('retour_sav')) strippedCols.add('retour_sav')
+      if (msg.includes('donneur_ordre_type') || msg.includes('reference_ordre')) {
+        strippedCols.add('donneur_ordre_type')
+        strippedCols.add('reference_ordre')
+      }
       continue
     }
 

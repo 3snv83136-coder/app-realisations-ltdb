@@ -1,3 +1,4 @@
+import type { DonneurOrdreInfo } from "@/lib/donneur-ordre"
 import type { RapportData } from "@/components/RealisationPDF"
 import type { FactureData, FactureLineData } from "@/components/FacturePDF"
 import { detectTypeIntervention } from "@/lib/types-intervention"
@@ -13,6 +14,8 @@ export interface RapportToFactureSource {
   type_intervention?: string | null
   date_intervention?: string | null
   reference?: string | null
+  /** Syndic / prestataire : repris dans le payload pour la mise en page facture. */
+  donneur_ordre?: DonneurOrdreInfo | null
 }
 
 export interface RapportToFacturePrefill {
@@ -125,6 +128,7 @@ export function buildFactureFromRapport(src: RapportToFactureSource): RapportToF
     mode_reglement: '',
     observations: '',
     recommandation: '',
+    ...(src.donneur_ordre ? { donneur_ordre: src.donneur_ordre } : {}),
   }
 
   return {

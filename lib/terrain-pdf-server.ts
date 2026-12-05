@@ -1,3 +1,4 @@
+import { buildDonneurOrdrePdf, loadDonneurOrdre } from "@/lib/donneur-ordre"
 import crypto from "crypto"
 import { createElement, type ReactElement } from "react"
 import { ltdbFactureEmetteur } from "@/lib/emetteur"
@@ -111,6 +112,14 @@ export async function generateTerrainPdfsOnServer(input: GenerateTerrainPdfsInpu
 
   // Retour SAV : intervention sous garantie, rapport seul (pas de facture).
   const retourSav = interv.retour_sav === true
+  // Syndic / prestataire : rapport version technique + facture avec les deux adresses.
+  const donneurOrdre = await loadDonneurOrdre(sb, interventionId)
+  const donneurOrdrePdf = buildDonneurOrdrePdf(donneurOrdre, {
+    nom: clientNom,
+    adresse: clientRow?.adresse,
+    code_postal: clientRow?.code_postal,
+    ville: clientRow?.ville,
+  })
   const facture = factures?.[0]
   if (!retourSav && !facture?.payload) throw new Error("Facture introuvable")
 
@@ -164,6 +173,7 @@ export async function generateTerrainPdfsOnServer(input: GenerateTerrainPdfsInpu
       signatureClientUrl,
       signatureClientDate: (accord?.valide_at as string) || sigFromRapport?.valide_at || null,
       retourSav,
+      donneurOrdre: donneurOrdrePdf,
     }) as ReactElement,
   )
 
@@ -204,6 +214,7 @@ export async function generateTerrainPdfsOnServer(input: GenerateTerrainPdfsInpu
 
   const facturePayload = {
     ...(facture.payload as FactureData),
+    ...(donneurOrdre ? { donneur_ordre: donneurOrdre } : {}),
     ...(adresseChantierComplete
       ? { adresse_chantier: adresseChantierComplete }
       : {}),

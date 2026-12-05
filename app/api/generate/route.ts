@@ -60,6 +60,18 @@ function normalizeAttestationAnomalie(raw: unknown): RapportAttestationAnomalie 
   }
 }
 
+/** Liste de phrases propre : chaînes non vides, dédoublonnées, 8 max. */
+function cleanStringList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  for (const v of raw) {
+    if (typeof v !== 'string') continue
+    const t = v.trim()
+    if (t && !/^sinon tableau vide$/i.test(t) && !out.includes(t)) out.push(t)
+  }
+  return out.slice(0, 8)
+}
+
 function slugify(s: string) {
   return s.toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -134,6 +146,8 @@ Date: ${today.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year:
 - Si un champ ne peut pas être rempli → "" ou [].
 - "devis": null sauf si le technicien mentionne explicitement des prix/montants.
 - "avis_technique": null sauf si le technicien exprime une préoccupation ou un diagnostic critique.
+- "consignes" : consignes concrètes données ou à transmettre (usage, sécurité, entretien, ce que l'occupant doit faire ou éviter), UNIQUEMENT si dictées. Une phrase courte et impérative par consigne. Sinon [].
+- "restrictions" : réserves et limites de l'intervention (zone non accessible, partie non inspectée, travaux non réalisés, condition ou accord en attente, responsabilité hors périmètre), UNIQUEMENT si dictées. Une phrase courte par réserve. Sinon [].
 ${attestationAnomalie ? `
 📌 ATTESTATION D'ANOMALIE — CASE COCHÉE
 Le rapport classique de débouchage reste complet (objet, diagnostic, travaux, phases).
@@ -183,6 +197,8 @@ Réponds UNIQUEMENT avec ce JSON (sans markdown, sans backticks) :
   "resultat": "résultat final effectivement constaté et explicitement dicté par le technicien, en 1-2 phrases : état après intervention et contrôle réalisé ; vide si absent. Ne pas confondre avec une recommandation ou annoncer une réussite supposée",
   "recommandations": "préconisations préventives détaillées en 3-5 phrases — si le technicien n'en a pas donné, laisse vide",
   "commentaire_technicien": "note interne courte — 1 phrase",
+  "consignes": ["consigne dictée, phrase courte impérative", "sinon tableau vide"],
+  "restrictions": ["réserve ou limite d'intervention dictée", "sinon tableau vide"],
   "phases": [
     {
       "titre": "Phase N : Titre explicite",
@@ -467,6 +483,8 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
       }))
     : []
   rapport.materiel_utilise = Array.isArray(rapport.materiel_utilise) ? rapport.materiel_utilise : []
+  rapport.consignes = cleanStringList(rapport.consignes)
+  rapport.restrictions = cleanStringList(rapport.restrictions)
   rapport.attestation_anomalie = attestationAnomalie
     ? normalizeAttestationAnomalie(rapport.attestation_anomalie)
     : null
