@@ -2,81 +2,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import LtdbLogoLink from "@/components/LtdbLogoLink"
-
-type Client = {
-  id: string | null
-  nom: string
-  email: string | null
-  telephone: string | null
-  adresse: string | null
-  code_postal: string | null
-  ville: string | null
-}
-
-type Intervention = {
-  id: string
-  reference: string | null
-  type_intervention: string | null
-  adresse_chantier: string | null
-  ville: string | null
-  code_postal: string | null
-  date_realisee: string | null
-  date_prevue: string | null
-  statut: string | null
-  agence: string | null
-  publie_slug: string | null
-  pdf_rapport_url: string | null
-  created_at: string
-  client_id: string | null
-  technicien_nom: string | null
-  has_rapport: boolean
-  client_nom: string | null
-  client_email: string | null
-  client_ville: string | null
-}
-
-type DocRow = {
-  id: string
-  type: string
-  numero: string | null
-  agence: string | null
-  date_emission: string | null
-  echeance: string | null
-  statut: string | null
-  montant_ht: number | null
-  montant_ttc: number | null
-  pdf_url: string | null
-  envoye_email: string | null
-  envoye_at: string | null
-  intervention_id: string | null
-  client_id: string | null
-  created_at: string
-  client_nom: string | null
-  client_email: string | null
-  client_ville: string | null
-}
-
-type AccordRow = {
-  id: string
-  reference: string | null
-  statut: string
-  total_ttc: number | null
-  valide_at: string | null
-  created_at: string
-  pdf_url: string | null
-  intervention_id: string | null
-}
-
-type ClientDossier = {
-  key: string
-  client: Client
-  interventions: Intervention[]
-  documents: DocRow[]
-  accords: AccordRow[]
-  caTotal: number
-  caPaye: number
-  lastDate: string | null
-}
+import ClientFiche, { type Client, type ClientDossier } from "@/components/clients/ClientFiche"
 
 type ClientSummary = {
   key: string
@@ -93,13 +19,6 @@ const TYPE_LABEL: Record<string, string> = {
   rapport: 'Rapport',
 }
 
-const ACCORD_STATUT_LABEL: Record<string, string> = {
-  BROUILLON: 'Brouillon',
-  EN_ATTENTE_SMS: 'En attente SMS',
-  VALIDE: 'Validé',
-  REFUSE: 'Refusé',
-  ANNULE: 'Annulé',
-}
 
 function fmtMontant(n: number | null | undefined): string {
   if (typeof n !== 'number' || !Number.isFinite(n)) return '—'
@@ -645,7 +564,7 @@ export default function ClientsPage() {
                     </button>
 
                     {isOpen && (
-                      <div className="border-t border-slate-100 bg-slate-50/50 p-4 sm:p-5 space-y-4">
+                      <div className="border-t border-slate-100 bg-slate-50/50 p-3 sm:p-4 space-y-3">
                         {isLoadingDetail && (
                           <p className="text-sm text-slate-500">Chargement du dossier…</p>
                         )}
@@ -653,136 +572,14 @@ export default function ClientsPage() {
                           <p className="text-sm text-red-600">{errDetail}</p>
                         )}
                         {d && !isLoadingDetail && (
-                          <>
-                            <div className="flex flex-wrap gap-2">
-                              <button
-                                onClick={() => openEditModal(d)}
-                                disabled={!d.client.id}
-                                title={d.client.id ? 'Modifier les coordonnées' : 'Pas de fiche enregistrée'}
-                                className="px-3 py-1.5 text-xs rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40"
-                              >✏️ Modifier</button>
-                              <button
-                                onClick={() => exportClientCsv(d)}
-                                className="px-3 py-1.5 text-xs rounded-lg bg-white border border-slate-200 hover:bg-slate-100"
-                              >📥 Exporter ce client (CSV)</button>
-                              <button
-                                onClick={() => openSendModal(d)}
-                                disabled={!d.client.email && !d.documents.length && !d.interventions.length && !d.accords.length}
-                                className="px-3 py-1.5 text-xs rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
-                              >✉ Envoyer le récap</button>
-                              <button
-                                onClick={() => handleDeleteClient(d)}
-                                disabled={deletingKey === d.key}
-                                className="px-3 py-1.5 text-xs rounded-lg bg-white border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-40"
-                              >{deletingKey === d.key ? '⏳ Suppression…' : '🗑 Supprimer ce client'}</button>
-                            </div>
-                            {(d.interventions.length > 0 || d.documents.length > 0 || d.accords.length > 0) && (
-                              <p className="text-[11px] text-slate-500">
-                                ⚠ Ce client a {d.interventions.length} intervention(s), {d.documents.length} document(s) et {d.accords.length} accord(s) liés.
-                                Sa suppression est bloquée tant qu&apos;ils existent.
-                              </p>
-                            )}
-
-                            {(() => {
-                              const rapports = d.interventions.filter(i => i.has_rapport)
-                              const interventionsSansRapport = d.interventions.filter(i => !i.has_rapport)
-                              const factures = d.documents.filter(doc => doc.type === 'facture')
-                              const devis = d.documents.filter(doc => doc.type === 'devis')
-                              const attestations = d.documents.filter(doc => doc.type === 'attestation')
-                              const accords = d.accords
-                              return (
-                                <>
-                                  <div className="flex flex-wrap gap-2 text-[11px] text-slate-600">
-                                    <Pill className="bg-indigo-50 text-indigo-700 border-indigo-100">📝 {rapports.length} rapport{rapports.length > 1 ? 's' : ''}</Pill>
-                                    <Pill className="bg-emerald-50 text-emerald-700 border-emerald-100">🧾 {factures.length} facture{factures.length > 1 ? 's' : ''}</Pill>
-                                    <Pill className="bg-amber-50 text-amber-700 border-amber-100">📋 {devis.length} devis</Pill>
-                                    <Pill className="bg-violet-50 text-violet-700 border-violet-100">🤝 {accords.length} accord{accords.length > 1 ? 's' : ''}</Pill>
-                                    <Pill className="bg-stone-50 text-stone-700 border-stone-100">✅ {attestations.length} attestation{attestations.length > 1 ? 's' : ''}</Pill>
-                                  </div>
-
-                                  <DocSection title="📝 Rapports d'intervention" count={rapports.length} accent="indigo">
-                                    {rapports.map(i => (
-                                      <div
-                                        key={i.id}
-                                        className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm"
-                                      >
-                                        <div className="flex-1 min-w-0">
-                                          <span className="font-medium">{i.reference || i.id.slice(0, 8)}</span>
-                                          {i.type_intervention && <span className="text-slate-500"> · {i.type_intervention}</span>}
-                                          {i.adresse_chantier && <span className="text-slate-500"> · {i.adresse_chantier}</span>}
-                                          {(i.ville || i.code_postal) && (
-                                            <span className="text-slate-500"> · {[i.code_postal, i.ville].filter(Boolean).join(' ')}</span>
-                                          )}
-                                        </div>
-                                        <div className="text-xs text-slate-600 shrink-0 flex items-center gap-3">
-                                          <span className="text-slate-500">{fmtDate(i.date_realisee || i.date_prevue || i.created_at)}</span>
-                                          {i.pdf_rapport_url && (
-                                            <a href={i.pdf_rapport_url} target="_blank" rel="noreferrer" className="px-2 py-1 rounded bg-indigo-600 text-white hover:bg-indigo-700 text-[11px]">📄 PDF</a>
-                                          )}
-                                          <Link href={`/intervention/${i.id}`} className="text-[#0e2a52] hover:underline">Voir →</Link>
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </DocSection>
-
-                                  <DocSection title="🧾 Factures" count={factures.length} accent="emerald">
-                                    {factures.map(doc => (
-                                      <DocRowView key={doc.id} doc={doc} />
-                                    ))}
-                                  </DocSection>
-
-                                  <DocSection title="📋 Devis" count={devis.length} accent="amber">
-                                    {devis.map(doc => (
-                                      <DocRowView key={doc.id} doc={doc} />
-                                    ))}
-                                  </DocSection>
-
-                                  <DocSection title="🤝 Accords d'intervention" count={accords.length} accent="violet">
-                                    {accords.map(a => (
-                                      <AccordRowView key={a.id} accord={a} />
-                                    ))}
-                                  </DocSection>
-
-                                  <DocSection title="✅ Attestations" count={attestations.length} accent="stone">
-                                    {attestations.map(doc => (
-                                      <DocRowView key={doc.id} doc={doc} />
-                                    ))}
-                                  </DocSection>
-
-                                  {interventionsSansRapport.length > 0 && (
-                                    <DocSection title="📅 Interventions sans rapport" count={interventionsSansRapport.length} accent="slate">
-                                      {interventionsSansRapport.map(i => (
-                                        <Link
-                                          key={i.id}
-                                          href={`/intervention/${i.id}`}
-                                          className="block bg-white border border-slate-200 rounded-lg px-3 py-2 hover:border-[#0e2a52] hover:bg-slate-50"
-                                        >
-                                          <div className="flex items-center justify-between gap-3 text-sm">
-                                            <div className="flex-1 min-w-0">
-                                              <span className="font-medium">{i.reference || i.id.slice(0, 8)}</span>
-                                              {i.type_intervention && <span className="text-slate-500"> · {i.type_intervention}</span>}
-                                              {i.adresse_chantier && <span className="text-slate-500"> · {i.adresse_chantier}</span>}
-                                          {(i.ville || i.code_postal) && (
-                                            <span className="text-slate-500"> · {[i.code_postal, i.ville].filter(Boolean).join(' ')}</span>
-                                          )}
-                                            </div>
-                                            <div className="text-xs text-slate-500 shrink-0">
-                                              {fmtDate(i.date_realisee || i.date_prevue || i.created_at)}
-                                              {i.statut && <span className={`ml-2 px-1.5 py-0.5 rounded text-[10px] uppercase ${statutClass(i.statut)}`}>{i.statut}</span>}
-                                            </div>
-                                          </div>
-                                        </Link>
-                                      ))}
-                                    </DocSection>
-                                  )}
-
-                                  {d.interventions.length === 0 && d.documents.length === 0 && d.accords.length === 0 && (
-                                    <div className="text-xs text-slate-500 italic">Aucune intervention, document ni accord pour ce client.</div>
-                                  )}
-                                </>
-                              )
-                            })()}
-                          </>
+                          <ClientFiche
+                            dossier={d}
+                            deleting={deletingKey === d.key}
+                            onEdit={() => openEditModal(d)}
+                            onExportCsv={() => exportClientCsv(d)}
+                            onSendRecap={() => openSendModal(d)}
+                            onDelete={() => void handleDeleteClient(d)}
+                          />
                         )}
                       </div>
                     )}
@@ -941,105 +738,4 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
       {hint && <div className="text-[9px] text-slate-400 mt-0.5">{hint}</div>}
     </div>
   )
-}
-
-function Pill({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return (
-    <span className={`px-2 py-0.5 rounded-full border bg-slate-50 text-slate-600 border-slate-100 ${className}`}>{children}</span>
-  )
-}
-
-function statutClass(s: string): string {
-  switch (s) {
-    case 'planifiee': return 'bg-blue-100 text-blue-700'
-    case 'en_cours': return 'bg-amber-100 text-amber-700'
-    case 'terminee': return 'bg-emerald-100 text-emerald-700'
-    case 'annulee': return 'bg-slate-200 text-slate-600'
-    default: return 'bg-slate-100 text-slate-600'
-  }
-}
-
-type Accent = 'indigo' | 'emerald' | 'amber' | 'stone' | 'slate' | 'violet'
-
-const ACCENT_CLASSES: Record<Accent, string> = {
-  indigo: 'text-indigo-700 border-indigo-100 bg-indigo-50/50',
-  emerald: 'text-emerald-700 border-emerald-100 bg-emerald-50/50',
-  amber: 'text-amber-700 border-amber-100 bg-amber-50/50',
-  stone: 'text-stone-700 border-stone-100 bg-stone-50/50',
-  slate: 'text-slate-700 border-slate-100 bg-slate-50/50',
-  violet: 'text-violet-700 border-violet-100 bg-violet-50/50',
-}
-
-function DocSection({ title, count, accent, children }: { title: string; count: number; accent: Accent; children: React.ReactNode }) {
-  if (count === 0) return null
-  return (
-    <div>
-      <div className={`text-[11px] uppercase tracking-wider font-semibold mb-2 px-2 py-1 inline-block rounded border ${ACCENT_CLASSES[accent]}`}>
-        {title} ({count})
-      </div>
-      <div className="space-y-1.5">{children}</div>
-    </div>
-  )
-}
-
-function DocRowView({ doc }: { doc: DocRow }) {
-  return (
-    <div className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm">
-      <div className="flex-1 min-w-0">
-        <span className="font-medium">{doc.numero || (TYPE_LABEL[doc.type] || doc.type)}</span>
-        {doc.statut && <span className={`ml-2 px-1.5 py-0.5 rounded text-[10px] uppercase ${docStatutClass(doc.statut)}`}>{doc.statut}</span>}
-      </div>
-      <div className="text-xs text-slate-600 shrink-0 flex items-center gap-3">
-        {typeof doc.montant_ttc === 'number' && <span className="font-medium">{fmtMontant(doc.montant_ttc)}</span>}
-        <span className="text-slate-500">{fmtDate(doc.date_emission || doc.created_at)}</span>
-        {doc.pdf_url && (
-          <a href={doc.pdf_url} target="_blank" rel="noreferrer" className="px-2 py-1 rounded bg-[#0e2a52] text-white hover:bg-[#0a1f3d] text-[11px]">📄 PDF</a>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function AccordRowView({ accord }: { accord: AccordRow }) {
-  return (
-    <div className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm">
-      <div className="flex-1 min-w-0">
-        <span className="font-medium">{accord.reference || accord.id.slice(0, 8)}</span>
-        {accord.statut && (
-          <span className={`ml-2 px-1.5 py-0.5 rounded text-[10px] uppercase ${accordStatutClass(accord.statut)}`}>
-            {ACCORD_STATUT_LABEL[accord.statut] || accord.statut}
-          </span>
-        )}
-      </div>
-      <div className="text-xs text-slate-600 shrink-0 flex items-center gap-3">
-        {typeof accord.total_ttc === 'number' && <span className="font-medium">{fmtMontant(accord.total_ttc)}</span>}
-        <span className="text-slate-500">{fmtDate(accord.valide_at || accord.created_at)}</span>
-        {accord.pdf_url && (
-          <a href={accord.pdf_url} target="_blank" rel="noreferrer" className="px-2 py-1 rounded bg-violet-600 text-white hover:bg-violet-700 text-[11px]">📄 PDF</a>
-        )}
-        <Link href={`/accord/${accord.id}`} className="text-[#0e2a52] hover:underline">Voir →</Link>
-      </div>
-    </div>
-  )
-}
-
-function accordStatutClass(s: string): string {
-  switch (s) {
-    case 'VALIDE': return 'bg-emerald-100 text-emerald-700'
-    case 'BROUILLON': return 'bg-slate-100 text-slate-600'
-    case 'REFUSE': return 'bg-red-100 text-red-700'
-    case 'EN_ATTENTE_SMS': return 'bg-amber-100 text-amber-700'
-    default: return 'bg-slate-100 text-slate-600'
-  }
-}
-
-function docStatutClass(s: string): string {
-  switch (s) {
-    case 'paye': return 'bg-emerald-100 text-emerald-700'
-    case 'envoye': return 'bg-blue-100 text-blue-700'
-    case 'brouillon': return 'bg-slate-100 text-slate-600'
-    case 'relance': return 'bg-amber-100 text-amber-700'
-    case 'impaye': return 'bg-red-100 text-red-700'
-    default: return 'bg-slate-100 text-slate-600'
-  }
 }
