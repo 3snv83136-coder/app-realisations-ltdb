@@ -633,13 +633,13 @@ export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps)
                 </View>
                 <View style={s.totalsMiniRow}>
                   <Text style={s.totalsMiniLbl}>
-                    TVA ({tvaTaux} %){devis.tva_reduite_attestation ? ' — taux réduit' : ''}
+                    {tvaTaux === 0 ? 'TVA non applicable (art. 293 B du CGI)' : `TVA (${tvaTaux} %)${devis.tva_reduite_attestation ? ' — taux réduit' : ''}`}
                   </Text>
                   <Text style={s.totalsMiniVal}>{tvaTaux === 0 ? '—' : fmtEur(tva)}</Text>
                 </View>
               </View>
               <View style={s.totalBar}>
-                <Text style={s.totalBarLbl}>TOTAL TTC</Text>
+                <Text style={s.totalBarLbl}>{tvaTaux === 0 ? 'NET À PAYER' : 'TOTAL TTC'}</Text>
                 <Text style={s.totalBarVal}>{fmtEur(totalTTC)}</Text>
               </View>
             </View>
@@ -674,11 +674,11 @@ export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps)
             <View style={s.modalitesBox} wrap={false} minPresenceAhead={100}>
               <Text style={s.modalitesP}>
                 <Text style={s.modalitesStrong}>Acompte à la commande : </Text>
-                {acomptePct} % soit {fmtEur(acompteTTC)} TTC
+                {acomptePct} % soit {fmtEur(acompteTTC)}{tvaTaux === 0 ? '' : ' TTC'}
               </Text>
               <Text style={s.modalitesP}>
                 <Text style={s.modalitesStrong}>Solde : </Text>
-                {soldePct} % soit {fmtEur(soldeTTC)} TTC à la réception des travaux
+                {soldePct} % soit {fmtEur(soldeTTC)}{tvaTaux === 0 ? '' : ' TTC'} à la réception des travaux
               </Text>
               <Text style={s.modalitesP}>
                 <Text style={s.modalitesStrong}>Modes de paiement acceptés : </Text>
