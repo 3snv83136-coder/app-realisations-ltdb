@@ -162,7 +162,7 @@ export default function SendSmsButton({
     variant === 'outline'
       ? 'bg-white hover:bg-violet-50 disabled:opacity-50 text-violet-900 border-2 border-violet-300 rounded-xl py-3 font-bold text-sm transition w-full'
       : variant === 'tile'
-        ? 'relative w-full text-left rounded-xl p-4 border transition-colors bg-violet-50 border-violet-200 hover:bg-violet-100 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed'
+        ? 'relative w-full text-left rounded-xl p-3 sm:p-4 border transition-colors bg-violet-50 border-violet-200 hover:bg-violet-100 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed'
         : 'bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white rounded-xl py-2.5 px-4 font-bold text-sm transition'
 
   return (
@@ -170,10 +170,10 @@ export default function SendSmsButton({
       {variant === 'tile' ? (
         <button type="button" disabled={disabled} onClick={openModal} className={`${btnClass} ${className}`}>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl">📱</span>
+            <span className="text-xl sm:text-2xl">📱</span>
             <span className="font-bold text-sm text-violet-700">{label.replace(/^📱\s*/, '') || 'Envoyer SMS'}</span>
           </div>
-          <div className="text-xs text-slate-600 mt-1">
+          <div className="hidden sm:block text-xs text-slate-600 mt-1">
             {twilioOk
               ? 'Envoi automatique via Twilio (lien avis, rappel, message libre)'
               : 'Ouvre la messagerie de ton téléphone (Twilio non configuré)'}
