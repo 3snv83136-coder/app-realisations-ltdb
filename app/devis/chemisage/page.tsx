@@ -263,6 +263,8 @@ export default function DevisChemisagePage() {
           <p className="text-sm text-slate-600">Diagnostic caméra, technique, chiffrage depuis tes tarifs, garanties et lexique : le devis se construit tout seul.</p>
         </div>
 
+        {isAdmin && <AccesCollegues />}
+
         {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm">⚠ {error}</div>}
 
         <Bloc n={1} titre="Client & chantier">
@@ -465,7 +467,6 @@ export default function DevisChemisagePage() {
           <GarantiesEditor params={params} onSaved={setParams} canEdit={isAdmin} />
         </Bloc>
 
-        {isAdmin && <AccesCollegues />}
       </main>
 
       <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 px-4 py-3 z-20 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
