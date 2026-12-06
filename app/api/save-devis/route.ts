@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { persistDevis, type PersistDevisInput } from "@/lib/persist"
 import { errorMessage } from "@/lib/error-message"
+import { auth } from "@/lib/auth"
+import { checkDevisChemisagePourPartenaire } from "@/lib/acces-chemisage"
 
 export const dynamic = 'force-dynamic'
 
@@ -17,6 +19,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const session = await auth()
+    if (session?.user?.role === 'chemisage') {
+      const refus = await checkDevisChemisagePourPartenaire(body)
+      if (refus) return NextResponse.json({ error: refus }, { status: 403 })
+      body.interventionId = null
+    }
     const id = await persistDevis({ ...body, devis: body.devis, emailSent: false })
     if (!id) {
       return NextResponse.json({

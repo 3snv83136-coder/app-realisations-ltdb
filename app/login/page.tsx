@@ -35,7 +35,7 @@ export default function LoginPage() {
   useEffect(() => {
     const revoked = new URLSearchParams(window.location.search).get('revoked')
     if (revoked === '1') {
-      setError('Votre accès démo a été révoqué. Contactez le gérant pour un nouvel accès.')
+      setError('Votre accès a été révoqué ou a expiré. Contactez le gérant pour un nouvel accès.')
     }
   }, [])
 

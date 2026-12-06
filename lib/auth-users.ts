@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs"
 
-export type AuthRole = "admin" | "tech"
+export type AuthRole = "admin" | "tech" | "chemisage"
 
 export type AuthAccount = {
   id: string
@@ -114,6 +114,10 @@ export async function verifyCredentials(
 
   const techDef = loadTechFromEnv().find(t => t.login.toLowerCase() === login.toLowerCase())
   if (!techDef) {
+    // Lien d'accès « collègue chemisage » (mot de passe = jeton du lien)
+    const { ACCES_CHEMISAGE_LOGIN, verifyAccesChemisageToken } = await import('@/lib/acces-chemisage')
+    if (login === ACCES_CHEMISAGE_LOGIN) return verifyAccesChemisageToken(password)
+
     // Comptes techniciens en base (créés depuis /admin/comptes)
     const { verifyCompteTechCredentials } = await import('@/lib/comptes-tech')
     const dbTech = await verifyCompteTechCredentials(login, password)
