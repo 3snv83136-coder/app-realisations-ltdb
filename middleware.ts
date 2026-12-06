@@ -4,7 +4,6 @@ import { isDemoAccessActive } from "@/lib/demo-access"
 import { isCompteTechActive } from "@/lib/comptes-tech"
 import {
   CHEMISAGE_HOME,
-  isAccesChemisageSessionActive,
   isChemisageApiAllowed,
   isChemisagePageAllowed,
 } from "@/lib/acces-chemisage"
@@ -84,6 +83,8 @@ export default auth(async (req) => {
     }
     const loginUrl = new URL("/login", req.nextUrl.origin)
     loginUrl.searchParams.set("callbackUrl", pathname + req.nextUrl.search)
+    // Cookie de session présent mais refusé : accès coupé ou session expirée
+    if (SESSION_COOKIES.some(n => req.cookies.has(n))) loginUrl.searchParams.set("revoked", "1")
     return NextResponse.redirect(loginUrl)
   }
 
@@ -135,15 +136,9 @@ export default auth(async (req) => {
     return NextResponse.redirect(new URL("/", req.nextUrl.origin))
   }
 
-  // Collègue chemisage : uniquement l'onglet Devis Chemisage, lien révocable à chaud
+  // Collègue chemisage : uniquement l'onglet Devis Chemisage. La révocation
+  // est vérifiée dans le callback jwt (lib/auth.ts) : un lien coupé n'a plus de session.
   if (role === "chemisage") {
-    const stillActive = await isAccesChemisageSessionActive(req.auth.user?.name || "")
-    if (!stillActive) {
-      if (pathname.startsWith("/api/")) {
-        return NextResponse.json({ error: "Accès révoqué", revoked: true }, { status: 401 })
-      }
-      return forcedLogout(req.nextUrl.origin)
-    }
     if (pathname.startsWith("/api/")) {
       if (!isChemisageApiAllowed(pathname)) {
         return NextResponse.json({ error: "Accès refusé" }, { status: 403 })
@@ -181,7 +176,10 @@ export const config = {
   // celles dont un segment dynamique contient un point (ex. /api/x/1.2) qui
   // échappaient à l'ancien matcher "tout sauf les chemins avec un point".
   matcher: [
-    "/api/:path*",
+    // Sauf /api/auth : le wrapper auth() ré-émet le cookie de session courant
+    // sur chaque réponse, ce qui écrasait la nouvelle session posée par la
+    // connexion (lien collègue) et empêchait la déconnexion.
+    "/api/:path((?!auth/).*)",
     "/((?!api|_next/static|_next/image|favicon.ico|.*\\.).*)",
   ],
 }
