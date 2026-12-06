@@ -236,8 +236,8 @@ export interface DevisData {
   majoration_note?: string
   objet: string
   reference_dossier?: string
-  /** classique = débouchage/curage · travaux-assainissement = terrassement, regards, pompes */
-  variant?: 'classique' | 'travaux-assainissement'
+  /** classique = débouchage/curage · travaux-assainissement = terrassement, regards, pompes · chemisage = réhabilitation sans tranchée */
+  variant?: 'classique' | 'travaux-assainissement' | 'chemisage'
   lignes: DevisLineData[]
   tva_taux?: number
   tva_reduite_attestation?: boolean
@@ -249,6 +249,10 @@ export interface DevisData {
   /** Bloc mentions légales (devis travaux assainissement / pompe de relevage). */
   mentions_legales?: string[]
   photos?: string[]           // URLs ou data URIs (base64) — optionnel, non bloquant
+  /** Devis chemisage : photos de réalisations (banque d'images) jointes au devis. */
+  photos_realisations?: string[]
+  /** Devis chemisage : lexique des termes techniques. */
+  lexique?: { terme: string; def: string }[]
   /** Adresse du chantier quand elle diffère de l'adresse du client. */
   adresse_chantier?: string
   /** SIRET du client (client pro), conservé avec le devis pour les régénérations du PDF. */
@@ -446,6 +450,8 @@ export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps)
 
   const sections = groupBySection(devis.lignes)
   const photosSansLigne = usablePhotos(devis.photos)
+  const isChemisage = devis.variant === 'chemisage'
+  const photosRealisations = isChemisage ? usablePhotos(devis.photos_realisations) : []
   const adresseFacturation = (client.adresseLignes || []).map((l) => l.trim()).filter(Boolean).join(', ')
   const adresseChantierResolue = resolveAdresseChantierAffichee(
     client.adresseChantier,
@@ -461,6 +467,19 @@ export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps)
     `valable ${validite} jours`,
     devis.majoration_note ? `majoration ${devis.majoration_note}` : '',
   ].filter(Boolean).join(' · ')
+
+  const constatsCritiques = (devis.constats_critiques?.length ?? 0) > 0 ? (
+            <Section>
+              <Band label={isChemisage ? "Diagnostic caméra — désordres constatés" : "Critique"} tone="red" />
+              {devis.constats_critiques!.map((row, i) => (
+                <View key={i} style={s.constatItem} wrap={false} minPresenceAhead={48}>
+                  <Text style={s.constatTitle}>{row.intitule}</Text>
+                  {row.localisation ? <Text style={s.constatLoc}>{row.localisation}</Text> : null}
+                  <Text style={s.constatDesc}>{row.description}</Text>
+                </View>
+              ))}
+            </Section>
+          ) : null
 
   const conditionRows = devis.conditions
     ? [
@@ -525,10 +544,13 @@ export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps)
             </View>
           </Section>
 
+          {/* Chemisage : le diagnostic caméra vient avant la solution proposée. */}
+          {isChemisage ? constatsCritiques : null}
+
           {/* ===== Objet ===== */}
           {devis.objet ? (
             <Section>
-              <Band label="Objet du devis" />
+              <Band label={isChemisage ? "Solution proposée : réhabilitation sans tranchée" : "Objet du devis"} />
               <LongTextBlock text={devis.objet} box />
             </Section>
           ) : null}
@@ -547,38 +569,33 @@ export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps)
             </Section>
           ) : null}
 
-          {/* ===== Constats critiques ===== */}
-          {(devis.constats_critiques?.length ?? 0) > 0 ? (
-            <Section>
-              <Band label="Critique" tone="red" />
-              {devis.constats_critiques!.map((row, i) => (
-                <View key={i} style={s.constatItem} wrap={false} minPresenceAhead={48}>
-                  <Text style={s.constatTitle}>{row.intitule}</Text>
-                  {row.localisation ? <Text style={s.constatLoc}>{row.localisation}</Text> : null}
-                  <Text style={s.constatDesc}>{row.description}</Text>
-                </View>
-              ))}
-            </Section>
-          ) : null}
+          {!isChemisage ? constatsCritiques : null}
 
-          {/* ===== Non garantie ===== */}
-          {devis.non_garantie ? (
+          {/* ===== Non garantie ===== (chemisage : plus bas, avec la responsabilité) */}
+          {devis.non_garantie && !isChemisage ? (
             <Section>
-              <Band label="Non garantie suite à notre intervention" />
+              <Band label={isChemisage ? "Limites de la garantie" : "Non garantie suite à notre intervention"} />
               <LongTextBlock text={devis.non_garantie} box />
             </Section>
           ) : null}
 
           {/* Après objet / non-garantie longs : nouvelle page pour éviter en-tête orphelin + chevauchement */}
-          {(devis.non_garantie || (devis.objet && devis.objet.length > 280)) ? (
+          {!isChemisage && (devis.non_garantie || (devis.objet && devis.objet.length > 280)) ? (
             <View break />
           ) : null}
 
           {/* Photos du devis non rattachées à une ligne — juste avant le tableau. */}
           {photosSansLigne.length > 0 ? (
             <Section>
-              <Band label="Photos" />
+              <Band label={isChemisage ? "État de la canalisation avant travaux (inspection caméra)" : "Photos"} />
               <LinePhotos photos={photosSansLigne} />
+            </Section>
+          ) : null}
+
+          {photosRealisations.length > 0 ? (
+            <Section>
+              <Band label="Nos réalisations en chemisage" tone="teal" />
+              <LinePhotos photos={photosRealisations} />
             </Section>
           ) : null}
 
@@ -643,6 +660,14 @@ export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps)
             </Section>
           ) : null}
 
+          {/* ===== Limites de garantie (chemisage) ===== */}
+          {isChemisage && devis.non_garantie ? (
+            <Section>
+              <Band label="Limites de la garantie" />
+              <LongTextBlock text={devis.non_garantie} box />
+            </Section>
+          ) : null}
+
           {/* ===== Modalités de règlement ===== */}
           <Section>
             <Band label="Modalités de règlement" tone="red" />
@@ -666,9 +691,9 @@ export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps)
           </Section>
 
           {/* ===== Mentions légales (devis travaux) ===== */}
-          {isDevisTravauxVariant(devis.variant) && devis.mentions_legales && devis.mentions_legales.length > 0 ? (
+          {(isDevisTravauxVariant(devis.variant) || isChemisage) && devis.mentions_legales && devis.mentions_legales.length > 0 ? (
             <Section>
-              <Band label="Mentions légales & réglementaires" />
+              <Band label={isChemisage ? "Responsabilité & mentions légales" : "Mentions légales & réglementaires"} />
               <View style={[s.modalitesBox, { borderLeftColor: C.navy }]}>
                 {devis.mentions_legales.map((mention, i) => (
                   <Text key={i} style={s.legalItem} minPresenceAhead={28}>
@@ -686,6 +711,21 @@ export function DevisDocument({ emetteur, client, devis, phone }: DevisPDFProps)
               <Text style={s.attestation}>
                 Je soussigné <Text style={s.attestationStrong}>{client.nom}</Text> atteste par la présente que les travaux qui font l&apos;objet du présent devis sont réalisés à l&apos;adresse précitée, à usage d&apos;habitation à plus de 50 % et que la construction est achevée depuis plus de 2 ans (attestation permettant l&apos;application du taux réduit de TVA à 10 %, art. 279-0 bis du CGI).
               </Text>
+            </Section>
+          ) : null}
+
+          {/* ===== Lexique (devis chemisage) ===== */}
+          {isChemisage && devis.lexique && devis.lexique.length > 0 ? (
+            <Section>
+              <Band label="Lexique : les mots du chemisage" />
+              <View style={[s.modalitesBox, { borderLeftColor: C.navy }]}>
+                {devis.lexique.map((l, i) => (
+                  <Text key={i} style={s.legalItem} minPresenceAhead={20}>
+                    <Text style={s.legalBullet}>{l.terme} : </Text>
+                    {l.def}
+                  </Text>
+                ))}
+              </View>
             </Section>
           ) : null}
 

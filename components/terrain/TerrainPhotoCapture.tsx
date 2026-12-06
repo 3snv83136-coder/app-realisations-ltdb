@@ -57,7 +57,7 @@ function isHeicLike(file: File): boolean {
  * Sur iPhone : object URL (pas FileReader) pour éviter ProgressEvent.
  * Ne renvoie jamais un HEIC / original trop lourd (sinon Vercel coupe → Failed to fetch).
  */
-async function compressForUpload(file: File): Promise<File> {
+export async function compressForUpload(file: File): Promise<File> {
   if (file.type === 'application/pdf') {
     if (file.size > MAX_UPLOAD_BYTES) {
       throw new Error('PDF trop lourd (max ~3,5 Mo).')
