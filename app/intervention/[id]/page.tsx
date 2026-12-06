@@ -15,6 +15,9 @@ import { errorMessage } from "@/lib/error-message"
 import { MOTIFS_ANNULATION, MOTIF_AUTRE, MOTIF_ANNULATION_MAX } from "@/lib/annulation"
 import type { RapportData } from "@/lib/types-documents"
 
+import InterventionEssentiel from "@/components/intervention/InterventionEssentiel"
+import Repli from "@/components/intervention/Repli"
+
 const InterventionMap = dynamic(() => import('@/components/InterventionMap'), { ssr: false })
 const InterventionRapportDownloadButton = dynamic(
   () => import('@/components/InterventionRapportDownloadButton'),
@@ -561,6 +564,8 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
 
   const donneurOrdreType = parseDonneurOrdreType(intervention.donneur_ordre_type)
 
+  const hasRapport = !!intervention.rapport_json && Object.keys(intervention.rapport_json || {}).length > 0
+
   const adresseComplete = [
     intervention.adresse_chantier,
     [intervention.code_postal, intervention.ville].filter(Boolean).join(' '),
@@ -601,13 +606,34 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
           <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 p-3 rounded-xl text-sm">{actionMsg}</div>
         )}
 
+        {/* L'essentiel : quand, qui, où, actions rapides */}
+        <InterventionEssentiel
+          statutLabel={STATUT_LABEL[intervention.statut]}
+          statutBadgeCls={STATUT_BADGE[intervention.statut]}
+          urgence={intervention.urgence}
+          datePrevue={intervention.date_prevue}
+          heurePrevue={intervention.heure_prevue}
+          dateRealisee={intervention.date_realisee}
+          dureeMin={intervention.duree_estimee_min}
+          prixPrevu={intervention.prix_prevu}
+          client={client}
+          clientFinalNom={intervention.client_final_nom}
+          chantier={{ adresse: intervention.adresse_chantier, code_postal: intervention.code_postal, ville: intervention.ville }}
+          technicien={technicien ? { nom: technicien.nom, telephone: technicien.telephone } : null}
+          notes={editing ? null : intervention.notes_internes}
+          motifAnnulation={intervention.statut === 'annulee' ? (intervention.motif_annulation || 'Motif non renseigné') : null}
+          hasRapport={hasRapport}
+          onRapport={intervention.statut !== 'annulee' ? goToRapport : null}
+          onEdit={!editing && !actionInProgress ? startEdit : null}
+        />
+
         {/* Mode Terrain — masqué pour les interventions de type Devis */}
         {intervention.statut !== 'annulee'
           && !isDevisIntervention(intervention.type_intervention)
           && (intervention.terrain_step ?? 0) < 10 && (
           <Link
             href={`/intervention/${intervention.id}/terrain`}
-            className="block bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white rounded-2xl p-5 shadow-lg transition"
+            className="block bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white rounded-2xl px-4 py-3 shadow-lg transition"
           >
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -628,7 +654,7 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
         {isDevisIntervention(intervention.type_intervention) && intervention.statut !== 'annulee' && (
           <Link
             href={`/devis?intervention=${intervention.id}${devisId ? `&document=${devisId}` : ''}`}
-            className="block bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-2xl p-5 shadow-lg transition"
+            className="block bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-2xl px-4 py-3 shadow-lg transition"
           >
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -644,6 +670,363 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
           </Link>
         )}
 
+        {/* Hub d'actions : envoi combiné, publication, vidéo, facture */}
+        <InterventionActionsHub
+          interventionId={intervention.id}
+          hasRapport={!!intervention.rapport_json && Object.keys(intervention.rapport_json || {}).length > 0}
+          hasFacture={hasFacture}
+          clientEmail={client?.email || null}
+          clientTelephone={client?.telephone || null}
+          clientNom={client?.nom || null}
+          publieSlug={intervention.publie_slug}
+          onCreateFacture={() => {
+            const rapport = intervention.rapport_json
+            if (!rapport) return
+            import('@/lib/rapportToFacture').then(({ buildFactureFromRapport }) => {
+              const payload = buildFactureFromRapport({
+                rapport,
+                client_nom: client?.nom || null,
+                client_email: client?.email || null,
+                client_adresse: client?.adresse || null,
+                client_code_postal: client?.code_postal || null,
+                client_ville: client?.ville || null,
+                adresse_chantier: intervention.adresse_chantier || null,
+                type_intervention: intervention.type_intervention || null,
+                date_intervention: intervention.date_realisee || intervention.date_prevue || null,
+                reference: intervention.reference || null,
+                donneur_ordre: donneurOrdreFromIntervention(intervention),
+              })
+              sessionStorage.setItem('ltdb_devis_to_facture', JSON.stringify(payload))
+              router.push('/facture/nouvelle')
+            })
+          }}
+        />
+
+        {/* Rapport : PDF + facture */}
+        {intervention.rapport_json && Object.keys(intervention.rapport_json || {}).length > 0 && (
+          <section className="bg-white rounded-2xl shadow-sm border border-slate-200 px-4 py-3 flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <div className="text-xs uppercase tracking-wider text-slate-500 font-bold mb-0.5">Rapport d&apos;intervention</div>
+              <div className="text-sm text-slate-700">PDF disponible — télécharger ou facturer.</div>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <CreateFactureFromRapportButton
+                disabled={hasFacture}
+                disabledReason="Une facture est déjà liée à cette intervention. Supprime-la depuis l'historique pour pouvoir en recréer une."
+                source={{
+                  rapport: intervention.rapport_json,
+                  client_nom: client?.nom || null,
+                  client_email: client?.email || null,
+                  client_adresse: client?.adresse || null,
+                  client_code_postal: client?.code_postal || null,
+                  client_ville: client?.ville || null,
+                  adresse_chantier: intervention.adresse_chantier || null,
+                  type_intervention: intervention.type_intervention || null,
+                  date_intervention: intervention.date_realisee || intervention.date_prevue || null,
+                  reference: intervention.reference || null,
+                  donneur_ordre: donneurOrdreFromIntervention(intervention),
+                }}
+              />
+              <InterventionRapportDownloadButton
+                intervention={{
+                  id: intervention.id,
+                  reference: intervention.reference,
+                  type_intervention: intervention.type_intervention,
+                  adresse_chantier: intervention.adresse_chantier,
+                  ville: intervention.ville,
+                  code_postal: intervention.code_postal,
+                  date_realisee: intervention.date_realisee,
+                  date_prevue: intervention.date_prevue,
+                  rapport_json: intervention.rapport_json,
+                  photos_urls: intervention.photos_urls,
+                  client_nom: client?.nom || null,
+                  client_adresse: client?.adresse || null,
+                  client_code_postal: client?.code_postal || null,
+                  client_ville: client?.ville || null,
+                  technicien_nom: technicien?.nom || null,
+                  retour_sav: !!intervention.retour_sav,
+                  donneur_ordre_type: intervention.donneur_ordre_type ?? null,
+                  reference_ordre: intervention.reference_ordre ?? null,
+                  client_final_nom: intervention.client_final_nom,
+                }}
+              />
+            </div>
+          </section>
+        )}
+
+        <Repli icon="🏠" titre="Client & chantier" resume={[client?.nom, adresseComplete].filter(Boolean).join(' · ') || 'Détails et carte'} forceOpen={editing}>
+        {/* Client */}
+        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Donneur d&apos;ordre &amp; client</h2>
+          {editing && client ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-blue-50 rounded-xl p-3 border border-blue-200">
+              <EditField label="Donneur d'ordre (société / facturé)">
+                <input value={clientForm.nom || ''} onChange={e => setClientForm(f => ({ ...f, nom: e.target.value }))} className={editInputCls} />
+              </EditField>
+              <EditField label="Client de l'intervention">
+                <input
+                  value={form.client_final_nom || ''}
+                  onChange={e => setForm(f => ({ ...f, client_final_nom: e.target.value }))}
+                  className={editInputCls}
+                  placeholder="Nom du client chez qui tu interviens"
+                />
+              </EditField>
+              <EditField label="Téléphone">
+                <input value={clientForm.telephone || ''} onChange={e => setClientForm(f => ({ ...f, telephone: e.target.value }))} className={editInputCls} inputMode="tel" placeholder="Compléter le téléphone…" />
+              </EditField>
+              <div className="sm:col-span-2">
+                <EditField label="Email">
+                  <input value={clientForm.email || ''} onChange={e => setClientForm(f => ({ ...f, email: e.target.value }))} className={editInputCls} inputMode="email" placeholder="Compléter l'email…" />
+                </EditField>
+              </div>
+              <div className="sm:col-span-2">
+                <EditField label="Adresse client">
+                  <input value={clientForm.adresse || ''} onChange={e => setClientForm(f => ({ ...f, adresse: e.target.value }))} className={editInputCls} />
+                </EditField>
+              </div>
+              <EditField label="Code postal">
+                <input value={clientForm.code_postal || ''} onChange={e => setClientForm(f => ({ ...f, code_postal: e.target.value }))} className={editInputCls} inputMode="numeric" />
+              </EditField>
+              <EditField label="Ville">
+                <input value={clientForm.ville || ''} onChange={e => setClientForm(f => ({ ...f, ville: e.target.value }))} className={editInputCls} />
+              </EditField>
+            </div>
+          ) : client ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <InfoCell label="Donneur d'ordre" value={client.nom} />
+              <InfoCell label="Client de l'intervention" value={intervention.client_final_nom || '—'} />
+              <InfoCell label="Téléphone" value={client.telephone ? <a href={`tel:${client.telephone}`} className="text-blue-600 hover:underline font-bold">{client.telephone}</a> : '—'} />
+              <InfoCell label="Email" value={client.email ? <a href={`mailto:${client.email}`} className="text-blue-600 hover:underline">{client.email}</a> : '—'} />
+              <InfoCell label="Ville" value={[client.code_postal, client.ville].filter(Boolean).join(' ') || '—'} />
+              <div className="sm:col-span-2">
+                <InfoCell label="Adresse donneur d'ordre" value={client.adresse || '—'} />
+              </div>
+            </div>
+          ) : (
+            <p className="text-slate-500 text-sm italic">Aucun client lié</p>
+          )}
+        </section>
+
+        {/* Chantier + map */}
+        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Chantier</h2>
+            {adresseComplete && (
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(adresseComplete)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-bold text-blue-700 hover:text-blue-900"
+              >
+                🗺 Itinéraire Maps →
+              </a>
+            )}
+          </div>
+          {editing ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-blue-50 rounded-xl p-3 border border-blue-200">
+              <EditField label="Adresse">
+                <input value={form.adresse_chantier || ''} onChange={e => setForm(f => ({ ...f, adresse_chantier: e.target.value || null }))} className={editInputCls} />
+              </EditField>
+              <EditField label="Code postal">
+                <input value={form.code_postal || ''} onChange={e => setForm(f => ({ ...f, code_postal: e.target.value || null }))} className={editInputCls} />
+              </EditField>
+              <EditField label="Ville">
+                <VilleCombobox
+                  value={form.ville || ''}
+                  onChange={(nom) => setForm(f => ({ ...f, ville: nom || null }))}
+                  onSelect={(v) => setForm(f => ({ ...f, ville: v.nom, code_postal: v.cp || f.code_postal }))}
+                />
+              </EditField>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <InfoCell label="Adresse" value={intervention.adresse_chantier || '—'} />
+              <InfoCell label="Ville" value={[intervention.code_postal, intervention.ville].filter(Boolean).join(' ') || '—'} />
+            </div>
+          )}
+          <InterventionMap
+            adresse={intervention.adresse_chantier ?? undefined}
+            ville={intervention.ville ?? undefined}
+            codePostal={intervention.code_postal ?? undefined}
+            showCadastre
+            className="h-80 rounded-xl overflow-hidden"
+          />
+        </section>
+
+        </Repli>
+
+        <Repli icon="🗓" titre="Planning, prix & origine" resume={'Date, heure, durée, prix prévu, canal d\'acquisition'} forceOpen={editing}>
+        {/* Date / heure / type */}
+        {editing ? (
+          <section className="bg-blue-50 rounded-2xl shadow-sm border border-blue-200 p-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <EditField label="Date prévue">
+              <input type="date" value={form.date_prevue || ''} onChange={e => setForm(f => ({ ...f, date_prevue: e.target.value || null }))} className={editInputCls} />
+            </EditField>
+            <EditField label="Heure">
+              <input type="time" value={form.heure_prevue || ''} onChange={e => setForm(f => ({ ...f, heure_prevue: e.target.value || null }))} className={editInputCls} />
+            </EditField>
+            <EditField label="Durée (min)">
+              <input type="number" min="0" step="15" value={form.duree_estimee_min ?? ''} onChange={e => setForm(f => ({ ...f, duree_estimee_min: e.target.value ? Number(e.target.value) : null }))} className={editInputCls} />
+            </EditField>
+            <EditField label="Type">
+              <select value={form.type_intervention || ''} onChange={e => setForm(f => ({ ...f, type_intervention: e.target.value || null }))} className={editInputCls}>
+                <option value="">—</option>
+                {TYPES_INTERVENTION.map(t => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </EditField>
+            <EditField label="Urgence">
+              <label className="inline-flex items-center gap-2 mt-1">
+                <input type="checkbox" checked={!!form.urgence} onChange={e => setForm(f => ({ ...f, urgence: e.target.checked }))} className="w-5 h-5 accent-red-500" />
+                <span className="text-sm font-bold">{form.urgence ? '🚨 Urgente' : 'Non urgente'}</span>
+              </label>
+            </EditField>
+            <EditField label="Prix prévu (€)">
+              <input type="number" min="0" step="0.01" value={form.prix_prevu ?? ''} onChange={e => setForm(f => ({ ...f, prix_prevu: e.target.value ? Number(e.target.value) : null }))} className={editInputCls} />
+            </EditField>
+          </section>
+        ) : (
+          <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <InfoCell label="Date prévue" value={fmtDateFR(intervention.date_prevue)} />
+            <InfoCell label="Heure" value={intervention.heure_prevue ? intervention.heure_prevue.slice(0, 5) : '—'} />
+            <InfoCell label="Durée estimée" value={intervention.duree_estimee_min ? `${intervention.duree_estimee_min} min` : '—'} />
+            <InfoCell label="Type" value={intervention.type_intervention || '—'} />
+            <InfoCell label="Urgence" value={intervention.urgence ? '🚨 Oui' : 'Non'} />
+            <InfoCell label="Prix prévu" value={fmtEUR(intervention.prix_prevu)} />
+          </section>
+        )}
+
+        {/* Canal d'acquisition (éditable) */}
+        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Canal d&apos;acquisition</h2>
+            <span className="text-base">
+              {canalIcon(intervention.canal_acquisition)} {canalLabel(intervention.canal_acquisition)}
+            </span>
+          </div>
+          <select
+            value={intervention.canal_acquisition || ''}
+            onChange={async (e) => {
+              const value = e.target.value || null
+              try {
+                const res = await fetch(`/api/interventions/${intervention.id}`, {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ canal_acquisition: value }),
+                })
+                const data = await res.json()
+                if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+                setIntervention(data.intervention)
+                setActionMsg('Canal d\'acquisition mis à jour')
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err))
+              }
+            }}
+            disabled={actionInProgress}
+            className="w-full border-2 border-slate-200 focus:border-blue-500 outline-none rounded-lg px-3 py-2 text-sm bg-white"
+          >
+            <option value="">— non précisé —</option>
+            {CANAUX_ACQUISITION.map(c => (
+              <option key={c.key} value={c.key}>{c.icon} {c.label}</option>
+            ))}
+          </select>
+          <p className="text-[11px] text-slate-400">Modifie l&apos;origine de la prise de rendez-vous. Visible dans 📊 Stats.</p>
+        </section>
+
+        </Repli>
+
+        <Repli icon="👷" titre="Technicien" resume={technicien ? `${technicien.nom} — changer ou notifier` : 'Assigner un technicien'} forceOpen={editing}>
+        {/* Technicien */}
+        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Technicien assigné</h2>
+          {editing ? (
+            <>
+              <select
+                value={form.technicien_id || ''}
+                onChange={e => setForm(f => ({ ...f, technicien_id: e.target.value || null }))}
+                className={editInputCls + ' bg-blue-50 border-blue-200'}
+              >
+                <option value="">— non assigné —</option>
+                {techniciens.map(t => (
+                  <option key={t.id} value={t.id}>
+                    {t.nom}{t.agence ? ` · ${t.agence}` : ''}
+                  </option>
+                ))}
+              </select>
+              {techniciensError && (
+                <p className="text-xs text-red-600 mt-1">⚠ {techniciensError}</p>
+              )}
+            </>
+          ) : (
+            <>
+              {technicien ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                  <InfoCell label="Nom" value={technicien.nom} />
+                  <InfoCell label="Agence" value={technicien.agence || '—'} />
+                  <InfoCell label="Téléphone" value={technicien.telephone ? <a href={`tel:${technicien.telephone}`} className="text-blue-600 hover:underline font-bold">{technicien.telephone}</a> : '—'} />
+                  <InfoCell label="Email" value={technicien.email || '—'} />
+                </div>
+              ) : (
+                <p className="text-slate-500 text-sm italic">Aucun technicien assigné</p>
+              )}
+              {intervention.statut !== 'annulee' && (
+                <div className={`space-y-2 ${technicien ? 'pt-3 border-t border-slate-100' : ''}`}>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                    {technicien ? 'Changer le technicien' : 'Assigner un technicien'}
+                  </label>
+                  <select
+                    value={intervention.technicien_id || ''}
+                    disabled={actionInProgress || techniciens.length === 0}
+                    onChange={async (e) => {
+                      const next = e.target.value || null
+                      if (next === (intervention.technicien_id || null)) return
+                      const label = next
+                        ? techniciens.find(t => t.id === next)?.nom || 'ce technicien'
+                        : 'aucun technicien'
+                      const verb = intervention.technicien_id ? 'Réassigner' : 'Assigner'
+                      if (!confirm(`${verb} cette intervention à ${label} ?`)) {
+                        e.target.value = intervention.technicien_id || ''
+                        return
+                      }
+                      await updateTechnicienAssigne(next)
+                    }}
+                    className="w-full border-2 border-slate-200 focus:border-blue-500 outline-none rounded-lg px-3 py-2 text-sm bg-white disabled:opacity-50"
+                  >
+                    <option value="">— choisir un technicien —</option>
+                    {techniciens.map(t => (
+                      <option key={t.id} value={t.id}>
+                        {t.nom}{t.agence ? ` · ${t.agence}` : ''}{t.actif === false ? ' (inactif)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {techniciensError && (
+                    <p className="text-xs text-red-600">⚠ {techniciensError}</p>
+                  )}
+                  {techniciens.length === 0 && !techniciensError && (
+                    <p className="text-xs text-slate-400">Chargement des techniciens…</p>
+                  )}
+                  <p className="text-[11px] text-slate-400">
+                    Le technicien choisi verra cette intervention dans son planning
+                    {intervention.technicien_id ? ' et recevra un mail + SMS.' : '.'}
+                  </p>
+                  {intervention.technicien_id && (
+                    <button
+                      type="button"
+                      onClick={resendNotifyTechnicien}
+                      disabled={notifyingTech || actionInProgress}
+                      className="w-full mt-2 bg-[#0e2a52] hover:bg-[#1a3d6e] disabled:opacity-50 text-white rounded-xl py-2.5 text-sm font-bold transition"
+                    >
+                      {notifyingTech ? 'Envoi…' : '📧 Notifier le technicien (mail / SMS au choix)'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
+        </Repli>
+
+        <Repli icon="⚙️" titre="Gestion de l'intervention" resume={'Accord, inspection caméra, SAV, donneur d\'ordre, annulation'} forceOpen={cancelOpen}>
         {/* Statut & actions */}
         <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-3">
@@ -841,90 +1224,11 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
               </div>
             )}
           </div>
-          {intervention.rapport_json && Object.keys(intervention.rapport_json || {}).length > 0 && (
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <div className="text-xs uppercase tracking-wider text-slate-500 font-bold mb-0.5">Rapport d&apos;intervention</div>
-                <div className="text-sm text-slate-700">PDF disponible — télécharger ou facturer.</div>
-              </div>
-              <div className="flex flex-wrap items-end gap-2">
-                <CreateFactureFromRapportButton
-                  disabled={hasFacture}
-                  disabledReason="Une facture est déjà liée à cette intervention. Supprime-la depuis l'historique pour pouvoir en recréer une."
-                  source={{
-                    rapport: intervention.rapport_json,
-                    client_nom: client?.nom || null,
-                    client_email: client?.email || null,
-                    client_adresse: client?.adresse || null,
-                    client_code_postal: client?.code_postal || null,
-                    client_ville: client?.ville || null,
-                    adresse_chantier: intervention.adresse_chantier || null,
-                    type_intervention: intervention.type_intervention || null,
-                    date_intervention: intervention.date_realisee || intervention.date_prevue || null,
-                    reference: intervention.reference || null,
-                    donneur_ordre: donneurOrdreFromIntervention(intervention),
-                  }}
-                />
-                <InterventionRapportDownloadButton
-                  intervention={{
-                    id: intervention.id,
-                    reference: intervention.reference,
-                    type_intervention: intervention.type_intervention,
-                    adresse_chantier: intervention.adresse_chantier,
-                    ville: intervention.ville,
-                    code_postal: intervention.code_postal,
-                    date_realisee: intervention.date_realisee,
-                    date_prevue: intervention.date_prevue,
-                    rapport_json: intervention.rapport_json,
-                    photos_urls: intervention.photos_urls,
-                    client_nom: client?.nom || null,
-                    client_adresse: client?.adresse || null,
-                    client_code_postal: client?.code_postal || null,
-                    client_ville: client?.ville || null,
-                    technicien_nom: technicien?.nom || null,
-                    retour_sav: !!intervention.retour_sav,
-                    donneur_ordre_type: intervention.donneur_ordre_type ?? null,
-                    reference_ordre: intervention.reference_ordre ?? null,
-                    client_final_nom: intervention.client_final_nom,
-                  }}
-                />
-              </div>
-            </div>
-          )}
         </section>
 
-        {/* Hub d'actions : envoi combiné, publication, vidéo, facture */}
-        <InterventionActionsHub
-          interventionId={intervention.id}
-          hasRapport={!!intervention.rapport_json && Object.keys(intervention.rapport_json || {}).length > 0}
-          hasFacture={hasFacture}
-          clientEmail={client?.email || null}
-          clientTelephone={client?.telephone || null}
-          clientNom={client?.nom || null}
-          publieSlug={intervention.publie_slug}
-          onCreateFacture={() => {
-            const rapport = intervention.rapport_json
-            if (!rapport) return
-            import('@/lib/rapportToFacture').then(({ buildFactureFromRapport }) => {
-              const payload = buildFactureFromRapport({
-                rapport,
-                client_nom: client?.nom || null,
-                client_email: client?.email || null,
-                client_adresse: client?.adresse || null,
-                client_code_postal: client?.code_postal || null,
-                client_ville: client?.ville || null,
-                adresse_chantier: intervention.adresse_chantier || null,
-                type_intervention: intervention.type_intervention || null,
-                date_intervention: intervention.date_realisee || intervention.date_prevue || null,
-                reference: intervention.reference || null,
-                donneur_ordre: donneurOrdreFromIntervention(intervention),
-              })
-              sessionStorage.setItem('ltdb_devis_to_facture', JSON.stringify(payload))
-              router.push('/facture/nouvelle')
-            })
-          }}
-        />
+        </Repli>
 
+        <Repli icon="📣" titre="Avis, relances & vidéos" resume={'Dialogue Q&R, SMS avis, relances, vidéos'}>
         {!editing ? (
           <DialogueQaAdminPanel
             interventionId={intervention.id}
@@ -970,268 +1274,7 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
           />
         ) : null}
 
-        {/* Date / heure / type */}
-        {editing ? (
-          <section className="bg-blue-50 rounded-2xl shadow-sm border border-blue-200 p-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <EditField label="Date prévue">
-              <input type="date" value={form.date_prevue || ''} onChange={e => setForm(f => ({ ...f, date_prevue: e.target.value || null }))} className={editInputCls} />
-            </EditField>
-            <EditField label="Heure">
-              <input type="time" value={form.heure_prevue || ''} onChange={e => setForm(f => ({ ...f, heure_prevue: e.target.value || null }))} className={editInputCls} />
-            </EditField>
-            <EditField label="Durée (min)">
-              <input type="number" min="0" step="15" value={form.duree_estimee_min ?? ''} onChange={e => setForm(f => ({ ...f, duree_estimee_min: e.target.value ? Number(e.target.value) : null }))} className={editInputCls} />
-            </EditField>
-            <EditField label="Type">
-              <select value={form.type_intervention || ''} onChange={e => setForm(f => ({ ...f, type_intervention: e.target.value || null }))} className={editInputCls}>
-                <option value="">—</option>
-                {TYPES_INTERVENTION.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </EditField>
-            <EditField label="Urgence">
-              <label className="inline-flex items-center gap-2 mt-1">
-                <input type="checkbox" checked={!!form.urgence} onChange={e => setForm(f => ({ ...f, urgence: e.target.checked }))} className="w-5 h-5 accent-red-500" />
-                <span className="text-sm font-bold">{form.urgence ? '🚨 Urgente' : 'Non urgente'}</span>
-              </label>
-            </EditField>
-            <EditField label="Prix prévu (€)">
-              <input type="number" min="0" step="0.01" value={form.prix_prevu ?? ''} onChange={e => setForm(f => ({ ...f, prix_prevu: e.target.value ? Number(e.target.value) : null }))} className={editInputCls} />
-            </EditField>
-          </section>
-        ) : (
-          <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <InfoCell label="Date prévue" value={fmtDateFR(intervention.date_prevue)} />
-            <InfoCell label="Heure" value={intervention.heure_prevue ? intervention.heure_prevue.slice(0, 5) : '—'} />
-            <InfoCell label="Durée estimée" value={intervention.duree_estimee_min ? `${intervention.duree_estimee_min} min` : '—'} />
-            <InfoCell label="Type" value={intervention.type_intervention || '—'} />
-            <InfoCell label="Urgence" value={intervention.urgence ? '🚨 Oui' : 'Non'} />
-            <InfoCell label="Prix prévu" value={fmtEUR(intervention.prix_prevu)} />
-          </section>
-        )}
-
-        {/* Canal d'acquisition (éditable) */}
-        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Canal d&apos;acquisition</h2>
-            <span className="text-base">
-              {canalIcon(intervention.canal_acquisition)} {canalLabel(intervention.canal_acquisition)}
-            </span>
-          </div>
-          <select
-            value={intervention.canal_acquisition || ''}
-            onChange={async (e) => {
-              const value = e.target.value || null
-              try {
-                const res = await fetch(`/api/interventions/${intervention.id}`, {
-                  method: 'PUT',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ canal_acquisition: value }),
-                })
-                const data = await res.json()
-                if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
-                setIntervention(data.intervention)
-                setActionMsg('Canal d\'acquisition mis à jour')
-              } catch (err) {
-                setError(err instanceof Error ? err.message : String(err))
-              }
-            }}
-            disabled={actionInProgress}
-            className="w-full border-2 border-slate-200 focus:border-blue-500 outline-none rounded-lg px-3 py-2 text-sm bg-white"
-          >
-            <option value="">— non précisé —</option>
-            {CANAUX_ACQUISITION.map(c => (
-              <option key={c.key} value={c.key}>{c.icon} {c.label}</option>
-            ))}
-          </select>
-          <p className="text-[11px] text-slate-400">Modifie l&apos;origine de la prise de rendez-vous. Visible dans 📊 Stats.</p>
-        </section>
-
-        {/* Client */}
-        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Donneur d&apos;ordre &amp; client</h2>
-          {editing && client ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-blue-50 rounded-xl p-3 border border-blue-200">
-              <EditField label="Donneur d'ordre (société / facturé)">
-                <input value={clientForm.nom || ''} onChange={e => setClientForm(f => ({ ...f, nom: e.target.value }))} className={editInputCls} />
-              </EditField>
-              <EditField label="Client de l'intervention">
-                <input
-                  value={form.client_final_nom || ''}
-                  onChange={e => setForm(f => ({ ...f, client_final_nom: e.target.value }))}
-                  className={editInputCls}
-                  placeholder="Nom du client chez qui tu interviens"
-                />
-              </EditField>
-              <EditField label="Téléphone">
-                <input value={clientForm.telephone || ''} onChange={e => setClientForm(f => ({ ...f, telephone: e.target.value }))} className={editInputCls} inputMode="tel" placeholder="Compléter le téléphone…" />
-              </EditField>
-              <div className="sm:col-span-2">
-                <EditField label="Email">
-                  <input value={clientForm.email || ''} onChange={e => setClientForm(f => ({ ...f, email: e.target.value }))} className={editInputCls} inputMode="email" placeholder="Compléter l'email…" />
-                </EditField>
-              </div>
-              <div className="sm:col-span-2">
-                <EditField label="Adresse client">
-                  <input value={clientForm.adresse || ''} onChange={e => setClientForm(f => ({ ...f, adresse: e.target.value }))} className={editInputCls} />
-                </EditField>
-              </div>
-              <EditField label="Code postal">
-                <input value={clientForm.code_postal || ''} onChange={e => setClientForm(f => ({ ...f, code_postal: e.target.value }))} className={editInputCls} inputMode="numeric" />
-              </EditField>
-              <EditField label="Ville">
-                <input value={clientForm.ville || ''} onChange={e => setClientForm(f => ({ ...f, ville: e.target.value }))} className={editInputCls} />
-              </EditField>
-            </div>
-          ) : client ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-              <InfoCell label="Donneur d'ordre" value={client.nom} />
-              <InfoCell label="Client de l'intervention" value={intervention.client_final_nom || '—'} />
-              <InfoCell label="Téléphone" value={client.telephone ? <a href={`tel:${client.telephone}`} className="text-blue-600 hover:underline font-bold">{client.telephone}</a> : '—'} />
-              <InfoCell label="Email" value={client.email ? <a href={`mailto:${client.email}`} className="text-blue-600 hover:underline">{client.email}</a> : '—'} />
-              <InfoCell label="Ville" value={[client.code_postal, client.ville].filter(Boolean).join(' ') || '—'} />
-              <div className="sm:col-span-2">
-                <InfoCell label="Adresse donneur d'ordre" value={client.adresse || '—'} />
-              </div>
-            </div>
-          ) : (
-            <p className="text-slate-500 text-sm italic">Aucun client lié</p>
-          )}
-        </section>
-
-        {/* Chantier + map */}
-        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Chantier</h2>
-            {adresseComplete && (
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(adresseComplete)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs font-bold text-blue-700 hover:text-blue-900"
-              >
-                🗺 Itinéraire Maps →
-              </a>
-            )}
-          </div>
-          {editing ? (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-blue-50 rounded-xl p-3 border border-blue-200">
-              <EditField label="Adresse">
-                <input value={form.adresse_chantier || ''} onChange={e => setForm(f => ({ ...f, adresse_chantier: e.target.value || null }))} className={editInputCls} />
-              </EditField>
-              <EditField label="Code postal">
-                <input value={form.code_postal || ''} onChange={e => setForm(f => ({ ...f, code_postal: e.target.value || null }))} className={editInputCls} />
-              </EditField>
-              <EditField label="Ville">
-                <VilleCombobox
-                  value={form.ville || ''}
-                  onChange={(nom) => setForm(f => ({ ...f, ville: nom || null }))}
-                  onSelect={(v) => setForm(f => ({ ...f, ville: v.nom, code_postal: v.cp || f.code_postal }))}
-                />
-              </EditField>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <InfoCell label="Adresse" value={intervention.adresse_chantier || '—'} />
-              <InfoCell label="Ville" value={[intervention.code_postal, intervention.ville].filter(Boolean).join(' ') || '—'} />
-            </div>
-          )}
-          <InterventionMap
-            adresse={intervention.adresse_chantier ?? undefined}
-            ville={intervention.ville ?? undefined}
-            codePostal={intervention.code_postal ?? undefined}
-            showCadastre
-            className="h-80 rounded-xl overflow-hidden"
-          />
-        </section>
-
-        {/* Technicien */}
-        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 space-y-3">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">Technicien assigné</h2>
-          {editing ? (
-            <>
-              <select
-                value={form.technicien_id || ''}
-                onChange={e => setForm(f => ({ ...f, technicien_id: e.target.value || null }))}
-                className={editInputCls + ' bg-blue-50 border-blue-200'}
-              >
-                <option value="">— non assigné —</option>
-                {techniciens.map(t => (
-                  <option key={t.id} value={t.id}>
-                    {t.nom}{t.agence ? ` · ${t.agence}` : ''}
-                  </option>
-                ))}
-              </select>
-              {techniciensError && (
-                <p className="text-xs text-red-600 mt-1">⚠ {techniciensError}</p>
-              )}
-            </>
-          ) : (
-            <>
-              {technicien ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                  <InfoCell label="Nom" value={technicien.nom} />
-                  <InfoCell label="Agence" value={technicien.agence || '—'} />
-                  <InfoCell label="Téléphone" value={technicien.telephone ? <a href={`tel:${technicien.telephone}`} className="text-blue-600 hover:underline font-bold">{technicien.telephone}</a> : '—'} />
-                  <InfoCell label="Email" value={technicien.email || '—'} />
-                </div>
-              ) : (
-                <p className="text-slate-500 text-sm italic">Aucun technicien assigné</p>
-              )}
-              {intervention.statut !== 'annulee' && (
-                <div className={`space-y-2 ${technicien ? 'pt-3 border-t border-slate-100' : ''}`}>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
-                    {technicien ? 'Changer le technicien' : 'Assigner un technicien'}
-                  </label>
-                  <select
-                    value={intervention.technicien_id || ''}
-                    disabled={actionInProgress || techniciens.length === 0}
-                    onChange={async (e) => {
-                      const next = e.target.value || null
-                      if (next === (intervention.technicien_id || null)) return
-                      const label = next
-                        ? techniciens.find(t => t.id === next)?.nom || 'ce technicien'
-                        : 'aucun technicien'
-                      const verb = intervention.technicien_id ? 'Réassigner' : 'Assigner'
-                      if (!confirm(`${verb} cette intervention à ${label} ?`)) {
-                        e.target.value = intervention.technicien_id || ''
-                        return
-                      }
-                      await updateTechnicienAssigne(next)
-                    }}
-                    className="w-full border-2 border-slate-200 focus:border-blue-500 outline-none rounded-lg px-3 py-2 text-sm bg-white disabled:opacity-50"
-                  >
-                    <option value="">— choisir un technicien —</option>
-                    {techniciens.map(t => (
-                      <option key={t.id} value={t.id}>
-                        {t.nom}{t.agence ? ` · ${t.agence}` : ''}{t.actif === false ? ' (inactif)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  {techniciensError && (
-                    <p className="text-xs text-red-600">⚠ {techniciensError}</p>
-                  )}
-                  {techniciens.length === 0 && !techniciensError && (
-                    <p className="text-xs text-slate-400">Chargement des techniciens…</p>
-                  )}
-                  <p className="text-[11px] text-slate-400">
-                    Le technicien choisi verra cette intervention dans son planning
-                    {intervention.technicien_id ? ' et recevra un mail + SMS.' : '.'}
-                  </p>
-                  {intervention.technicien_id && (
-                    <button
-                      type="button"
-                      onClick={resendNotifyTechnicien}
-                      disabled={notifyingTech || actionInProgress}
-                      className="w-full mt-2 bg-[#0e2a52] hover:bg-[#1a3d6e] disabled:opacity-50 text-white rounded-xl py-2.5 text-sm font-bold transition"
-                    >
-                      {notifyingTech ? 'Envoi…' : '📧 Notifier le technicien (mail / SMS au choix)'}
-                    </button>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-        </section>
+        </Repli>
 
         {/* Notes */}
         {editing ? (
@@ -1244,11 +1287,6 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
               className={editInputCls + ' resize-y bg-white'}
               placeholder="Notes visibles uniquement en interne…"
             />
-          </section>
-        ) : intervention.notes_internes ? (
-          <section className="bg-amber-50 rounded-2xl border border-amber-200 p-5 space-y-2">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-amber-800">Notes internes</h2>
-            <p className="text-sm text-amber-900 whitespace-pre-wrap">{intervention.notes_internes}</p>
           </section>
         ) : null}
       </main>
