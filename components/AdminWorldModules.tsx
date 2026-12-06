@@ -107,119 +107,105 @@ export const ADMIN_TOOLS: HubTool[] = [
   { href: '/connexions',       emoji: '🔐', label: 'Connexions',    desc: 'Historique & pays',   bg: 'bg-gradient-to-br from-zinc-600 to-zinc-800',     text: 'white', ownerOnly: true },
 ]
 
-function LtdbWatermark() {
+/** Palette pastel neutre (inspirée iOS / One UI) : fond de pastille + couleur d'icône. */
+export const PASTELS = [
+  { bg: 'bg-[#e8f0fe]', fg: 'text-[#0a63c9]' },  // bleu
+  { bg: 'bg-[#e3f5e9]', fg: 'text-[#1f8a4c]' },  // vert
+  { bg: 'bg-[#fdf0e1]', fg: 'text-[#b25e09]' },  // orange
+  { bg: 'bg-[#fde8ea]', fg: 'text-[#c4162a]' },  // rouge
+  { bg: 'bg-[#ecebfd]', fg: 'text-[#4f46e5]' },  // indigo
+  { bg: 'bg-[#e0f4f4]', fg: 'text-[#0f766e]' },  // sarcelle
+  { bg: 'bg-[#f3e8fd]', fg: 'text-[#7e3bb8]' },  // violet
+  { bg: 'bg-[#fff6d6]', fg: 'text-[#a37300]' },  // jaune
+  { bg: 'bg-[#f2f2f7]', fg: 'text-[#3a3a3c]' },  // gris
+] as const
+
+/** Couleur stable pour un module (même module = même pastille partout). */
+export function pastelFor(key: string): typeof PASTELS[number] {
+  let h = 0
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0
+  return PASTELS[h % PASTELS.length]
+}
+
+export function Pastille({ emoji, keyName, size = 'md' }: { emoji: string; keyName: string; size?: 'md' | 'lg' }) {
+  const p = pastelFor(keyName)
   return (
-    <span
-      aria-hidden
-      className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
-    >
-      <span className="text-[4.5rem] sm:text-[6rem] font-black tracking-tighter text-white/[0.07] leading-none rotate-[-12deg] translate-y-2">
-        LTDB
-      </span>
+    <span aria-hidden className={`${p.bg} ${size === 'lg' ? 'w-11 h-11 text-xl' : 'w-9 h-9 text-base'} rounded-xl flex items-center justify-center shrink-0`}>
+      {emoji}
     </span>
   )
 }
 
 export function HubTile({ hub }: { hub: HubGroup }) {
   return (
-    <div className={`group relative min-h-[156px] sm:min-h-[168px] rounded-2xl overflow-hidden shadow-md ${hub.bg} text-white`}>
-      <LtdbWatermark />
-      <span aria-hidden className="pointer-events-none absolute top-2 right-2 text-[2.5rem] sm:text-[3rem] leading-none opacity-20">
-        {hub.emoji}
-      </span>
-      <div className="relative z-10 flex flex-col h-full p-3.5 sm:p-4">
-        <div className="mb-3">
-          <div className="text-lg sm:text-xl font-black tracking-tight drop-shadow-sm">{hub.title}</div>
-          <p className="text-[10px] sm:text-xs opacity-85 font-medium">{hub.desc}</p>
+    <div className="rounded-2xl bg-white border border-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-4 flex flex-col">
+      <div className="flex items-center gap-3 mb-3">
+        <Pastille emoji={hub.emoji} keyName={hub.id} size="lg" />
+        <div className="min-w-0">
+          <div className="text-[15px] font-semibold text-[#1d1d1f] leading-tight">{hub.title}</div>
+          <p className="text-xs text-[#6e6e73]">{hub.desc}</p>
         </div>
-        <div className="mt-auto grid grid-cols-1 gap-1.5">
-          {hub.links.map(link => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="flex items-center justify-between gap-2 rounded-xl bg-black/20 hover:bg-black/30 backdrop-blur-sm px-3 py-2.5 transition border border-white/10"
-            >
-              <span className="text-sm font-bold leading-tight">{link.label}</span>
-              {link.sub && (
-                <span className="text-[10px] opacity-75 shrink-0 hidden sm:inline">{link.sub}</span>
-              )}
-            </Link>
-          ))}
-        </div>
+      </div>
+      <div className="mt-auto divide-y divide-[#e5e5ea] rounded-xl bg-[#f5f5f7]">
+        {hub.links.map(link => (
+          <Link
+            key={link.href}
+            href={link.href}
+            className="flex items-center justify-between gap-2 px-3 py-2.5 hover:bg-black/[0.03] first:rounded-t-xl last:rounded-b-xl transition"
+          >
+            <span className="text-sm text-[#1d1d1f]">{link.label}</span>
+            <span className="text-xs text-[#86868b] flex items-center gap-1">
+              {link.sub}<span aria-hidden className="text-[#c7c7cc]">›</span>
+            </span>
+          </Link>
+        ))}
       </div>
     </div>
   )
 }
 
 export function SmallTile({ t }: { t: HubTool }) {
-  const textColor = t.text === 'white' ? 'text-white' : 'text-black'
   return (
     <Link
       href={t.href}
       title={t.desc}
-      className={`group relative min-h-[96px] sm:min-h-[104px] rounded-xl overflow-hidden flex flex-col justify-end p-3 shadow-sm transition-all duration-200 hover:shadow-lg hover:scale-[1.02] ${t.bg} ${textColor}`}
+      className="group flex items-center gap-3 rounded-2xl bg-white border border-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.04)] px-3.5 py-3 hover:shadow-md hover:border-black/[0.1] transition"
     >
-      <span aria-hidden className="pointer-events-none select-none absolute -top-1 -right-1 text-[2.5rem] sm:text-[3rem] leading-none opacity-20">
-        {t.emoji}
-      </span>
-      <div className="relative z-10">
-        <div className="text-sm sm:text-base font-extrabold leading-tight tracking-tight drop-shadow-sm">
-          {t.label}
-        </div>
-        <p className="mt-0.5 text-[10px] sm:text-[11px] leading-snug opacity-85 line-clamp-2 font-medium">
-          {t.desc}
-        </p>
+      <Pastille emoji={t.emoji} keyName={t.href} />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-semibold text-[#1d1d1f] leading-tight truncate">{t.label}</div>
+        <p className="text-xs text-[#6e6e73] truncate">{t.desc}</p>
       </div>
+      <span aria-hidden className="text-[#c7c7cc] group-hover:text-[#86868b] text-lg">›</span>
     </Link>
   )
 }
 
-/** Grille complète des modules (hubs + tuiles) — page /admin-world. */
+/** Grille complète des modules (hubs + tuiles). */
 export default function AdminWorldModules() {
   const { data: session } = useSession()
   const isOwner = session?.user?.role === 'admin' && !session?.user?.isDemo
   const visibleHubs = ADMIN_HUBS.filter(hub => !hub.ownerOnly || isOwner)
   const visibleTools = ADMIN_TOOLS.filter(t => !t.ownerOnly || isOwner)
-  const total = visibleHubs.length + visibleTools.length
+  return <ModulesGrid hubs={visibleHubs} tools={visibleTools} />
+}
 
+export function ModulesGrid({ hubs, tools }: { hubs: HubGroup[]; tools: HubTool[] }) {
   return (
-    <div className="space-y-4 sm:space-y-5">
-      <div className="flex items-end justify-between gap-3">
+    <div className="space-y-5">
+      {hubs.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {hubs.map(hub => <HubTile key={hub.id} hub={hub} />)}
+        </div>
+      )}
+      {tools.length > 0 && (
         <div>
-          <div className="text-[10px] uppercase tracking-[0.22em] text-amber-300/90 font-bold">
-            ADMIN OF THE WORLD
+          <div className="text-xs font-medium text-[#6e6e73] mb-2 px-0.5">Modules · {tools.length}</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {tools.map(t => <SmallTile key={`${t.href}-${t.label}`} t={t} />)}
           </div>
-          <h2 className="text-lg sm:text-xl font-black text-white mt-0.5">
-            {total} modules
-          </h2>
         </div>
-        <Link
-          href="/"
-          className="text-xs font-bold text-white/70 hover:text-white underline underline-offset-2"
-        >
-          ← Accueil
-        </Link>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
-        {visibleHubs.map(hub => (
-          <HubTile key={hub.id} hub={hub} />
-        ))}
-      </div>
-
-      <div>
-        <div className="text-[10px] uppercase tracking-[0.18em] text-white/40 font-semibold mb-2 px-0.5">
-          Modules · {visibleTools.length}
-        </div>
-        <div
-          className="grid gap-2 sm:gap-2.5"
-          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 118px), 1fr))' }}
-        >
-          {visibleTools.map(t => (
-            <SmallTile key={`${t.href}-${t.label}`} t={t} />
-          ))}
-        </div>
-      </div>
+      )}
     </div>
   )
 }
