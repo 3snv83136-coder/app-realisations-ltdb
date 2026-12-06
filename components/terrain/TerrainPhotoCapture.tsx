@@ -11,6 +11,10 @@ interface TerrainPhotoCaptureProps {
   onUploaded: (url: string, terrain_step: number) => void
   /** Texte du gros bouton principal */
   titre?: string
+  /** Galerie : sélection de plusieurs photos d'un coup (envoyées l'une après l'autre). */
+  multiple?: boolean
+  /** Galerie en bouton principal (photos déjà prises sur le téléphone). */
+  galleryFirst?: boolean
 }
 
 /** Limite sous le plafond Vercel (~4,5 Mo) pour éviter « Failed to fetch ». */
@@ -196,18 +200,38 @@ export default function TerrainPhotoCapture({
   categorie,
   onUploaded,
   titre = 'Prendre une photo',
+  multiple = false,
+  galleryFirst = false,
 }: TerrainPhotoCaptureProps) {
   const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<string | null>(null)
   const cameraInputRef = useRef<HTMLInputElement | null>(null)
   const galleryInputRef = useRef<HTMLInputElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  async function handleFile(file: File | null) {
-    if (!file) return
+  async function handleFiles(list: FileList | null) {
+    const files = list ? Array.from(list) : []
+    if (files.length === 0) return
     setError('')
     setUploading(true)
+    const errors: string[] = []
+    try {
+      for (let i = 0; i < files.length; i++) {
+        if (files.length > 1) setProgress({ done: i, total: files.length })
+        const err = await uploadOne(files[i])
+        if (err) errors.push(files.length > 1 ? `Photo ${i + 1} : ${err}` : err)
+      }
+    } finally {
+      setProgress(null)
+      setUploading(false)
+    }
+    if (errors.length) setError(errors.join(' · '))
+  }
+
+  /** Envoie une photo ; renvoie le message d'erreur ou null si tout va bien. */
+  async function uploadOne(file: File): Promise<string | null> {
     let localPreview: string | null = null
     try {
       const compressed = await compressForUpload(file)
@@ -228,12 +252,11 @@ export default function TerrainPhotoCapture({
       }
 
       onUploaded(result.url, result.terrain_step)
+      return null
     } catch (e) {
-      setError(formatCatchError(e))
       if (localPreview) URL.revokeObjectURL(localPreview)
       setPreview(null)
-    } finally {
-      setUploading(false)
+      return formatCatchError(e)
     }
   }
 
@@ -245,31 +268,53 @@ export default function TerrainPhotoCapture({
         accept="image/*"
         capture="environment"
         className="hidden"
-        onChange={e => { void handleFile(e.target.files?.[0] || null); e.target.value = '' }}
+        onChange={e => { void handleFiles(e.target.files); e.target.value = '' }}
       />
       <input
         ref={galleryInputRef}
         type="file"
         accept="image/*"
+        multiple={multiple}
         className="hidden"
-        onChange={e => { void handleFile(e.target.files?.[0] || null); e.target.value = '' }}
+        onChange={e => { void handleFiles(e.target.files); e.target.value = '' }}
       />
       <input
         ref={fileInputRef}
         type="file"
         accept="image/*,application/pdf"
         className="hidden"
-        onChange={e => { void handleFile(e.target.files?.[0] || null); e.target.value = '' }}
+        onChange={e => { void handleFiles(e.target.files); e.target.value = '' }}
       />
 
-      {preview && (
+      {preview && !galleryFirst && (
         <div className="rounded-2xl overflow-hidden border-2 border-slate-200 bg-slate-50">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={preview} alt="Aperçu" className="w-full h-auto max-h-80 object-contain" />
         </div>
       )}
 
-      {!uploading && (
+      {!uploading && galleryFirst && (
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => galleryInputRef.current?.click()}
+            className="w-full bg-blue-600 hover:bg-blue-700 text-white rounded-2xl py-5 px-6 font-bold text-lg shadow-lg flex items-center justify-center gap-3 transition"
+          >
+            <span className="text-3xl">🖼</span>
+            {titre}
+          </button>
+          <button
+            type="button"
+            onClick={() => cameraInputRef.current?.click()}
+            className="w-full bg-white border-2 border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl py-3 font-bold text-sm flex items-center justify-center gap-2 transition"
+          >
+            <span className="text-xl">📷</span>
+            Prendre une photo maintenant
+          </button>
+        </div>
+      )}
+
+      {!uploading && !galleryFirst && (
         <div className="space-y-3">
           <button
             type="button"
@@ -307,7 +352,9 @@ export default function TerrainPhotoCapture({
       {uploading && (
         <div className="bg-blue-50 border-2 border-blue-200 rounded-2xl p-6 text-center">
           <div className="animate-spin h-8 w-8 border-3 border-blue-600 border-t-transparent rounded-full mx-auto mb-3"></div>
-          <p className="text-sm font-bold text-blue-700">Compression & envoi…</p>
+          <p className="text-sm font-bold text-blue-700">
+            {progress ? `Envoi des photos… ${progress.done + 1}/${progress.total}` : 'Compression & envoi…'}
+          </p>
         </div>
       )}
 

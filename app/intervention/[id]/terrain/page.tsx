@@ -14,6 +14,9 @@ const StepSignatureSav = dynamic(() => import("@/components/terrain/StepSignatur
 const StepAttestationConformite = dynamic(() => import("@/components/terrain/StepAttestationConformite"))
 import TerrainOceanLoader from "@/components/terrain/TerrainOceanLoader"
 import TerrainClientHero from "@/components/terrain/TerrainClientHero"
+import TerrainModeChooser from "@/components/terrain/TerrainModeChooser"
+import StepPhotosFin from "@/components/terrain/StepPhotosFin"
+import { FIN_PHOTOS_STEP, isTerrainMode, terrainNextStep, type TerrainMode } from "@/lib/terrain-mode"
 const DevisEnvoiPanel = dynamic(() => import("@/components/DevisEnvoiPanel"))
 import type { DevisData, DevisLineData } from "@/components/DevisPDF"
 import type { RapportData, SeoData, FactureData } from "@/lib/types-documents"
@@ -56,6 +59,8 @@ type Intervention = {
   date_realisee: string | null
   statut: string
   terrain_step: number
+  /** Déroulé choisi : sur place (photos au fil de l'eau) ou tout à la fin. */
+  terrain_mode?: string | null
   heure_debut_reelle: string | null
   heure_fin_reelle: string | null
   mail_envoye_at: string | null
@@ -159,6 +164,22 @@ export default function TerrainPage({ params }: { params: { id: string } }) {
     }
   }
 
+  async function chooseMode(mode: TerrainMode, dureeMin: number | null) {
+    setError('')
+    try {
+      const res = await fetch(`/api/interventions/${params.id}/terrain-step`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'mode', mode, duree_min: dureeMin }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      setInterv(data.intervention)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   if (loading) {
     return <div className="min-h-screen bg-slate-50 flex items-center justify-center text-slate-500">Chargement…</div>
   }
@@ -187,6 +208,7 @@ export default function TerrainPage({ params }: { params: { id: string } }) {
       setError={setError}
       setStep={setStep}
       callTerrainAction={callTerrainAction}
+      chooseMode={chooseMode}
       load={load}
       paramsId={params.id}
       hasAttestationDoc={hasAttestationDoc}
@@ -203,6 +225,7 @@ function TerrainPageBody({
   setError,
   setStep,
   callTerrainAction,
+  chooseMode,
   load,
   paramsId,
   hasAttestationDoc,
@@ -215,6 +238,7 @@ function TerrainPageBody({
   setError: (e: string) => void
   setStep: (s: number) => void | Promise<void>
   callTerrainAction: (a: 'debut' | 'fin') => void | Promise<void>
+  chooseMode: (mode: TerrainMode, dureeMin: number | null) => void | Promise<void>
   load: () => void | Promise<void>
   paramsId: string
   hasAttestationDoc: boolean
@@ -230,14 +254,27 @@ function TerrainPageBody({
   const attestationGateStep = needsReseauAttestation ? 5 : 6
   const attestationResolved = isAttestationConformiteResolved(interv.rapport_json, hasAttestationDoc)
   const [forceAttestationUi, setForceAttestationUi] = useState(false)
+  const mode: TerrainMode | null = isTerrainMode(interv.terrain_mode) ? interv.terrain_mode : null
+  const modeFin = mode === 'fin'
+  // Pas encore de choix et rien de commencé → écran « Comment tu veux faire ? »
+  const showModeChooser = mode === null && step === 0 && !interv.heure_debut_reelle
+  const [finBannerOpen, setFinBannerOpen] = useState(false)
+  const hiddenSteps = [...(isTech ? [9] : []), ...(retourSav ? SAV_HIDDEN_STEPS : [])]
+  const goNext = (from: number) => setStep(terrainNextStep(mode, from, hiddenSteps))
 
   // Retour SAV : pas de Garanti / Facture / Devis → on saute à l'étape suivante utile.
   useEffect(() => {
     if (!retourSav) return
-    const target = savRedirectStep(step)
+    const target = savRedirectStep(step, modeFin)
     if (target !== null) void setStep(target)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [retourSav, step])
+  }, [retourSav, step, modeFin])
+
+  // Mode « fin » : pas de photo avant / démarrer → on commence au rapport.
+  useEffect(() => {
+    if (modeFin && step < 2) void setStep(3)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modeFin, step])
 
   // Si on quitte l'étape porte d'attestation, on ne force plus l'UI
   useEffect(() => {
@@ -283,8 +320,8 @@ function TerrainPageBody({
 
       <main className="max-w-2xl mx-auto px-3 sm:px-4 py-3 sm:py-4 space-y-3 sm:space-y-4 w-full min-w-0 break-words">
         <TerrainClientHero
-          key={step <= 1 ? 'arrival' : 'work'}
-          showMapInitially={step <= 1}
+          key={step <= 1 && !modeFin ? 'arrival' : 'work'}
+          showMapInitially={step <= 1 && !modeFin}
           statut={interv.statut}
           clientNom={client?.nom}
           clientTelephone={client?.telephone}
@@ -295,13 +332,23 @@ function TerrainPageBody({
           typeIntervention={interv.type_intervention}
         />
 
+        {showModeChooser && (
+          <TerrainModeChooser
+            dureeConnue={false}
+            retourSav={retourSav}
+            onChoose={chooseMode}
+          />
+        )}
+
+        {!showModeChooser && (
         <TerrainStepper
           current={step}
+          mode={mode}
           onStepClick={(s) => {
             if (s === attestationGateStep) setForceAttestationUi(false)
             void setStep(s)
           }}
-          hiddenSteps={[...(isTech ? [9] : []), ...(retourSav ? SAV_HIDDEN_STEPS : [])]}
+          hiddenSteps={hiddenSteps}
           showAttestationStep={needsAttestation}
           attestationPlacement={attestationPlacement}
           attestationResolved={attestationResolved}
@@ -311,6 +358,31 @@ function TerrainPageBody({
             if (step !== attestationGateStep) void setStep(attestationGateStep)
           }}
         />
+        )}
+
+        {/* Sur place, mais le travail est déjà fini → bascule vers « tout à la fin ». */}
+        {!showModeChooser && !modeFin && step <= 2 && (
+          finBannerOpen ? (
+            <TerrainModeChooser
+              finOnly
+              dureeConnue={!!interv.heure_debut_reelle}
+              retourSav={retourSav}
+              onChoose={async (m, d) => {
+                await chooseMode(m, d)
+                setFinBannerOpen(false)
+              }}
+              onCancel={() => setFinBannerOpen(false)}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setFinBannerOpen(true)}
+              className="w-full text-left bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 rounded-xl px-3 py-2 text-sm font-semibold transition"
+            >
+              ✅ J&apos;ai déjà fini le travail → tout faire maintenant, photos à la fin
+            </button>
+          )
+        )}
 
         {retourSav && (
           <div className="bg-violet-50 border-2 border-violet-200 text-violet-900 p-3 rounded-xl text-sm">
@@ -325,7 +397,11 @@ function TerrainPageBody({
           </div>
         )}
 
-        {step === 0 && (
+        {modeFin && step === 3 && !retourSav && (
+          <TravauxSuppLauncher interv={interv} client={client} onRefresh={load} onError={setError} />
+        )}
+
+        {!showModeChooser && !modeFin && step === 0 && (
           <StepPhotoAvant
             interv={interv}
             onPhotoUploaded={async () => { await load() }}
@@ -333,8 +409,16 @@ function TerrainPageBody({
             onError={setError}
           />
         )}
-        {step === 1 && <StepDemarrer interv={interv} onAction={() => callTerrainAction('debut')} />}
-        {step === 2 && (
+        {!modeFin && step === 1 && <StepDemarrer interv={interv} onAction={() => callTerrainAction('debut')} />}
+        {modeFin && step === FIN_PHOTOS_STEP && (
+          <StepPhotosFin
+            interv={interv}
+            onRefresh={load}
+            onContinue={() => goNext(FIN_PHOTOS_STEP)}
+            onError={setError}
+          />
+        )}
+        {!modeFin && step === 2 && (
           <StepEnCours
             interv={interv}
             client={client}
@@ -377,7 +461,7 @@ function TerrainPageBody({
           <StepSignatureSav
             interv={interv}
             clientNom={client?.nom}
-            onDone={load}
+            onDone={modeFin ? () => setStep(FIN_PHOTOS_STEP) : load}
             onError={setError}
           />
         )}
@@ -394,7 +478,7 @@ function TerrainPageBody({
           <StepDevisOption
             interv={interv}
             client={client}
-            onContinue={() => setStep(8)}
+            onContinue={() => goNext(7)}
             onError={setError}
           />
         )}
@@ -520,9 +604,6 @@ function StepEnCours({ interv, client, onPhotoUploaded, onRefresh, onTerminer, o
   onSkipToRapport: () => void | Promise<void>
 }) {
   const [elapsed, setElapsed] = useState('')
-  const [travauxOpen, setTravauxOpen] = useState(false)
-  const travauxCount = getTravauxSupplementaires(interv.rapport_json).length
-
   useEffect(() => {
     if (!interv.heure_debut_reelle) return
     const start = new Date(interv.heure_debut_reelle).getTime()
@@ -555,29 +636,7 @@ function StepEnCours({ interv, client, onPhotoUploaded, onRefresh, onTerminer, o
         <div className="text-4xl font-black text-amber-900 mt-2 tabular-nums">{elapsed || '—'}</div>
       </header>
 
-      <button
-        type="button"
-        onClick={() => setTravauxOpen(true)}
-        className="w-full text-left bg-red-600 hover:bg-red-700 active:bg-red-800 text-white rounded-2xl p-5 border-2 border-red-800 shadow-lg transition"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="text-lg font-black flex items-center gap-2">
-              <span>🤝</span>
-              <span>Travaux supplémentaires avec accord</span>
-            </div>
-            <p className="text-sm text-red-100 mt-1 font-medium">
-              Curage, passage caméra, fosse septique… Accord client + envoi automatique.
-            </p>
-            {travauxCount > 0 && (
-              <p className="text-xs font-bold mt-2 bg-white/20 inline-block px-2 py-1 rounded-lg">
-                ✓ {travauxCount} accord{travauxCount > 1 ? 's' : ''} enregistré{travauxCount > 1 ? 's' : ''}
-              </p>
-            )}
-          </div>
-          <span className="text-2xl font-black shrink-0">→</span>
-        </div>
-      </button>
+      <TravauxSuppLauncher interv={interv} client={client} onRefresh={onRefresh} onError={onError} />
 
       <div className="bg-white rounded-2xl border-2 border-slate-200 p-5 space-y-4">
         <div>
@@ -635,6 +694,48 @@ function StepEnCours({ interv, client, onPhotoUploaded, onRefresh, onTerminer, o
         )}
       </div>
     </section>
+
+    </>
+  )
+}
+
+// ============================================================
+// Travaux supplémentaires avec accord (bouton + plein écran)
+// ============================================================
+function TravauxSuppLauncher({ interv, client, onRefresh, onError }: {
+  interv: Intervention
+  client: Client
+  onRefresh: () => void | Promise<void>
+  onError: (e: string) => void
+}) {
+  const [travauxOpen, setTravauxOpen] = useState(false)
+  const travauxCount = getTravauxSupplementaires(interv.rapport_json).length
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setTravauxOpen(true)}
+        className="w-full text-left bg-red-600 hover:bg-red-700 active:bg-red-800 text-white rounded-2xl p-5 border-2 border-red-800 shadow-lg transition"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-lg font-black flex items-center gap-2">
+              <span>🤝</span>
+              <span>Travaux supplémentaires avec accord</span>
+            </div>
+            <p className="text-sm text-red-100 mt-1 font-medium">
+              Curage, passage caméra, fosse septique… Accord client + envoi automatique.
+            </p>
+            {travauxCount > 0 && (
+              <p className="text-xs font-bold mt-2 bg-white/20 inline-block px-2 py-1 rounded-lg">
+                ✓ {travauxCount} accord{travauxCount > 1 ? 's' : ''} enregistré{travauxCount > 1 ? 's' : ''}
+              </p>
+            )}
+          </div>
+          <span className="text-2xl font-black shrink-0">→</span>
+        </div>
+      </button>
 
     {travauxOpen && (
       <div className="fixed inset-0 z-50 bg-slate-50 overflow-y-auto">

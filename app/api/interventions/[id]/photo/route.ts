@@ -143,3 +143,68 @@ function inferCategoryFromLegende(legende: string, index: number): string {
 function inferCategoryFromIndex(index: number, legende: string): string {
   return inferCategoryFromLegende(legende, index)
 }
+
+const LEGENDE_PAR_CATEGORIE: Record<'avant' | 'apres', string> = {
+  avant: 'Photo avant intervention',
+  apres: 'Photo après intervention',
+}
+
+/**
+ * Reclasse une photo déjà envoyée (avant ⇄ après) — mode terrain « fin »,
+ * quand les photos du téléphone sont importées en une fois.
+ * Body JSON : { url: string, categorie: 'avant' | 'apres' }
+ */
+export async function PATCH(req: NextRequest, { params }: Params) {
+  const sb = getSupabaseOrNull()
+  if (!sb) {
+    return NextResponse.json({ error: 'Supabase non configuré' }, { status: 500 })
+  }
+
+  const access = await requireInterventionAccess(req, params.id)
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status })
+  }
+
+  let body: { url?: unknown; categorie?: unknown }
+  try {
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: 'JSON invalide' }, { status: 400 })
+  }
+  const url = typeof body.url === 'string' ? body.url : ''
+  const categorie = body.categorie === 'avant' || body.categorie === 'apres' ? body.categorie : null
+  if (!url || !categorie) {
+    return NextResponse.json({ error: 'url et categorie (avant | apres) requis' }, { status: 400 })
+  }
+
+  const { data: interv, error: intErr } = await sb
+    .from('interventions')
+    .select('id, photos_urls, photos_legendes, photos_categories')
+    .eq('id', params.id)
+    .maybeSingle()
+  if (intErr) return NextResponse.json({ error: intErr.message }, { status: 500 })
+  if (!interv) return NextResponse.json({ error: 'Intervention introuvable' }, { status: 404 })
+
+  const urls: string[] = interv.photos_urls || []
+  const index = urls.indexOf(url)
+  if (index === -1) return NextResponse.json({ error: 'Photo introuvable' }, { status: 404 })
+
+  const legendes: string[] = [...(interv.photos_legendes || [])]
+  const categories: string[] = [...(interv.photos_categories || [])]
+  while (legendes.length < urls.length) legendes.push('')
+  while (categories.length < urls.length) {
+    categories.push(inferCategoryFromIndex(categories.length, legendes[categories.length] || ''))
+  }
+  categories[index] = categorie
+  legendes[index] = LEGENDE_PAR_CATEGORIE[categorie]
+
+  const { data: updated, error: upErr } = await sb
+    .from('interventions')
+    .update({ photos_legendes: legendes, photos_categories: categories })
+    .eq('id', params.id)
+    .select('id, photos_urls, photos_legendes, photos_categories')
+    .single()
+  if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 })
+
+  return NextResponse.json({ ok: true, ...updated })
+}

@@ -1,4 +1,5 @@
 'use client'
+import { isTerrainMode, terrainResumeLabel } from "@/lib/terrain-mode"
 import { donneurOrdreFromIntervention, donneurOrdreLabel, parseDonneurOrdreType, type DonneurOrdreType } from '@/lib/donneur-ordre'
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -93,6 +94,7 @@ type InterventionDetail = {
   video_youtube_url: string | null
   video_uploads: string[] | null
   terrain_step: number | null
+  terrain_mode?: string | null
   heure_debut_reelle: string | null
   heure_fin_reelle: string | null
   mail_envoye_at: string | null
@@ -642,8 +644,8 @@ export default function InterventionDetailPage({ params }: { params: { id: strin
                   {(intervention.terrain_step ?? 0) === 0
                     ? (intervention.retour_sav
                       ? 'Retour SAV sous garantie : photos → rapport → signature du client → envoi « Retour SAV » + publication (sans facture)'
-                      : 'Wizard guidé : photo avant → travaux → photo après → rapport → garanti → facture → signature → devis (option) → envoi')
-                    : `Reprise à l'étape ${(intervention.terrain_step ?? 0) + 1}/10`}
+                      : 'Sur place (photos au fil du chantier) ou « J\'ai fini » (rapport → facture → signature → photos → envoi)')
+                    : terrainResumeLabel(isTerrainMode(intervention.terrain_mode) ? intervention.terrain_mode : null, intervention.terrain_step ?? 0)}
                 </div>
               </div>
               <div className="text-2xl">→</div>

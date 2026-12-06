@@ -13,9 +13,10 @@ export const SAV_HIDDEN_STEPS = [4, 5, 7] as const
  * Pour un retour SAV, renvoie l'étape à afficher à la place d'une étape masquée
  * (ou null si l'étape est déjà valide).
  */
-export function savRedirectStep(step: number): number | null {
+export function savRedirectStep(step: number, modeFin = false): number | null {
   if (step === 4 || step === 5) return 6
-  if (step === 7) return 8
+  // Mode « fin » : après la signature viennent les photos (étape 2), puis l'envoi.
+  if (step === 7) return modeFin ? 2 : 8
   return null
 }
 
