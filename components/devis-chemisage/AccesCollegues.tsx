@@ -32,6 +32,7 @@ export default function AccesCollegues() {
   const [copie, setCopie] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [ouvert, setOuvert] = useState(false)
 
   const charger = useCallback(async () => {
     try {
@@ -91,14 +92,21 @@ export default function AccesCollegues() {
   }
 
   return (
-    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
-      <div>
-        <h2 className="text-base font-bold text-slate-800">Accès collègue</h2>
-        <p className="text-sm text-slate-500">
-          Un lien personnel pour qu&apos;un collègue fasse des devis chemisage. Il ne voit que ce formulaire :
-          ni planning, ni clients, ni factures, ni réglages.
-        </p>
+    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold text-slate-800">👥 Accès collègue</h2>
+          <p className="text-sm text-slate-500">
+            Un lien pour qu&apos;un collègue fasse des devis chemisage, sans accès au reste
+            {acces.length > 0 && ` · ${acces.filter(a => statut(a).label === 'Actif').length} lien(s) actif(s)`}
+          </p>
+        </div>
+        <button type="button" onClick={() => setOuvert(o => !o)}
+          className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold">
+          {ouvert ? 'Fermer' : 'Créer / gérer les liens'}
+        </button>
       </div>
+      {ouvert && <>
 
       <div className="flex flex-wrap items-center gap-2">
         <input value={label} onChange={e => setLabel(e.target.value)} placeholder="Nom du collègue"
@@ -157,6 +165,7 @@ export default function AccesCollegues() {
           })}
         </ul>
       )}
+      </>}
     </section>
   )
 }
