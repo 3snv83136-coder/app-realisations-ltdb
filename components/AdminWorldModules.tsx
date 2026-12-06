@@ -120,7 +120,7 @@ function LtdbWatermark() {
   )
 }
 
-function HubTile({ hub }: { hub: HubGroup }) {
+export function HubTile({ hub }: { hub: HubGroup }) {
   return (
     <div className={`group relative min-h-[156px] sm:min-h-[168px] rounded-2xl overflow-hidden shadow-md ${hub.bg} text-white`}>
       <LtdbWatermark />
@@ -151,7 +151,7 @@ function HubTile({ hub }: { hub: HubGroup }) {
   )
 }
 
-function SmallTile({ t }: { t: HubTool }) {
+export function SmallTile({ t }: { t: HubTool }) {
   const textColor = t.text === 'white' ? 'text-white' : 'text-black'
   return (
     <Link
@@ -228,4 +228,18 @@ export function adminWorldModuleCount(isOwner: boolean): number {
   const hubs = ADMIN_HUBS.filter(hub => !hub.ownerOnly || isOwner).length
   const tools = ADMIN_TOOLS.filter(t => !t.ownerOnly || isOwner).length
   return hubs + tools
+}
+
+/** Modules présents en grand sur l'accueil : exclus du bloc « CRM plus ». */
+const ACCUEIL_HREFS = new Set(['/planning', '/facture', '/facture/nouvelle', '/devis', '/devis/tous', '/relances', '/avis-google'])
+const ACCUEIL_HUB_IDS = new Set(['devis', 'facturation'])
+
+/** Modules du bloc « CRM plus » de l'accueil (tout sauf Planning, Facturation, Devis, Relances, Avis Google). */
+export function crmPlusModules(isOwner: boolean): { hubs: HubGroup[]; tools: HubTool[] } {
+  const hubs = ADMIN_HUBS
+    .filter(h => (!h.ownerOnly || isOwner) && !ACCUEIL_HUB_IDS.has(h.id))
+    .map(h => ({ ...h, links: h.links.filter(l => !ACCUEIL_HREFS.has(l.href)) }))
+    .filter(h => h.links.length > 0)
+  const tools = ADMIN_TOOLS.filter(t => (!t.ownerOnly || isOwner) && !ACCUEIL_HREFS.has(t.href))
+  return { hubs, tools }
 }
