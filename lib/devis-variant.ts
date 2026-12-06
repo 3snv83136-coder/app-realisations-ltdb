@@ -1,9 +1,10 @@
 /** Variante de génération / rendu PDF d'un devis LTDB. */
-export type DevisVariant = 'classique' | 'travaux-assainissement'
+export type DevisVariant = 'classique' | 'travaux-assainissement' | 'chemisage'
 
 export const DEVIS_VARIANT_LABELS: Record<DevisVariant, string> = {
   classique: 'Débouchage & curage',
   'travaux-assainissement': 'Travaux assainissement',
+  chemisage: 'Chemisage (sans tranchée)',
 }
 
 /** Sections types pour structurer un devis travaux (guide IA). */
