@@ -43,6 +43,29 @@ export const TECHNIQUES = [
 ] as const
 export type TechniqueId = typeof TECHNIQUES[number]['id']
 
+/**
+ * Forfaits packer « tout compris » : le prix dépend uniquement de l'accès,
+ * sans condition de diamètre ni de linéaire. Prix lus dans la table tarifs.
+ */
+export const FORFAITS_PACKER = [
+  { id: 'facile', label: 'Accès facile', tarifType: 'CHEMISAGE_FORFAIT_PACKER_FACILE' },
+  { id: 'moyen', label: 'Accès moyen', tarifType: 'CHEMISAGE_FORFAIT_PACKER_MOYEN' },
+  { id: 'difficile', label: 'Accès difficile', tarifType: 'CHEMISAGE_FORFAIT_PACKER_DIFFICILE' },
+] as const
+export type ForfaitPackerId = typeof FORFAITS_PACKER[number]['id']
+
+/** Ce que couvre un forfait packer (imprimé sur la ligne du devis). */
+export const FORFAIT_PACKER_COMPREND = [
+  'déplacement et installation de chantier',
+  'hydrocurage préparatoire de la canalisation',
+  'inspection caméra avant travaux',
+  'fourniture et pose au packer des manchettes nécessaires, quels que soient le diamètre et le linéaire',
+  'inspection caméra de réception et rapport',
+  'repli et nettoyage du chantier',
+]
+
+export type ModeChiffrage = 'forfait' | 'detail'
+
 export const RESINES = [
   { id: 'epoxy', label: 'Époxy bi-composant', desc: 'résine époxy bi-composant (base + durcisseur), sans styrène, à très faible retrait et forte adhérence' },
   { id: 'silicate', label: 'Silicate', desc: 'résine silicate à prise rapide, adaptée aux réseaux humides et aux petites longueurs' },
@@ -176,6 +199,10 @@ export type ChemisageInput = {
   deplacement: boolean
   dateInspection: string
   observations: string
+  /** « forfait » = forfait packer tout compris ; « detail » = lignes au détail. */
+  chiffrage: ModeChiffrage
+  /** Niveau d'accès du forfait packer (null = pas encore choisi). */
+  forfaitAcces: ForfaitPackerId | null
 }
 
 export const CHEMISAGE_INPUT_DEFAUT: ChemisageInput = {
@@ -187,7 +214,7 @@ export const CHEMISAGE_INPUT_DEFAUT: ChemisageInput = {
   acces: '',
   desordres: [],
   localisations: {},
-  technique: 'continu',
+  technique: 'manchette',
   longueurChemiseeMl: 0,
   nbManchettes: 0,
   resine: 'epoxy',
@@ -201,6 +228,8 @@ export const CHEMISAGE_INPUT_DEFAUT: ChemisageInput = {
   deplacement: false,
   dateInspection: '',
   observations: '',
+  chiffrage: 'forfait',
+  forfaitAcces: null,
 }
 
 /** Ligne de devis proposée + tarif d'origine (null = à chiffrer, aucun tarif actif). */
@@ -227,6 +256,27 @@ export function buildLignesChemisage(input: ChemisageInput, tarifs: TarifLite[])
       },
     })
   }
+  if (input.chiffrage === 'forfait') {
+    const f = FORFAITS_PACKER.find(x => x.id === input.forfaitAcces)
+    if (f) {
+      const t = byType.get(f.tarifType)
+      const ok = tarifUtilisable(t)
+      out.push({
+        tarifType: f.tarifType,
+        tarifManquant: !ok,
+        ligne: {
+          section: 'Réparation sans tranchée au packer',
+          designation: t?.label || `Forfait réparation au packer — ${f.label.toLowerCase()}`,
+          description: `Forfait tout compris : ${FORFAIT_PACKER_COMPREND.join(' ; ')}.${input.acces.trim() ? ` Accès : ${input.acces.trim()}.` : ''}`,
+          qte: 1,
+          unite: 'forfait',
+          pu_ht: ok ? Number(t.prix_min) : 0,
+        },
+      })
+    }
+    return out
+  }
+
   const S1 = '1. Préparation'
   const S2 = '2. Réhabilitation sans tranchée'
   const S3 = '3. Contrôle et réception'
@@ -260,6 +310,26 @@ export function buildLignesChemisage(input: ChemisageInput, tarifs: TarifLite[])
 
 export function buildObjet(input: ChemisageInput): string {
   const reseau = RESEAUX.find(r => r.id === input.reseau)?.label || 'Canalisation'
+  if (input.chiffrage === 'forfait') {
+    const f = FORFAITS_PACKER.find(x => x.id === input.forfaitAcces)
+    const resineF = RESINES.find(r => r.id === input.resine)
+    const polyF = POLYMERISATIONS.find(p => p.id === input.polymerisation)
+    const etapesF = [
+      'hydrocurage de la canalisation',
+      'inspection caméra et repérage des défauts',
+      `imprégnation des manchettes par ${resineF?.desc || 'résine'}`,
+      'mise en place de chaque manchette au packer gonflable au droit des défauts',
+      polyF?.desc || 'polymérisation de la résine',
+      'inspection caméra de réception',
+    ]
+    return [
+      `Réparation sans tranchée (sans casse ni terrassement) au packer — ${reseau}, ${input.materiau.toLowerCase()} DN ${input.dn} : forfait tout compris${f ? `, ${f.label.toLowerCase()}` : ''}.`,
+      input.acces.trim() ? `Accès au chantier : ${input.acces.trim()}.` : '',
+      `Déroulé de l'intervention : ${etapesF.map((e, i) => `${i + 1}) ${e}`).join(' ; ')}.`,
+      'La manchette forme une nouvelle paroi lisse et étanche au droit du défaut ; elle réduit très peu le diamètre intérieur et conserve le tracé existant.',
+      input.observations.trim() ? `Observations : ${input.observations.trim()}` : '',
+    ].filter(Boolean).join('\n\n')
+  }
   const tech = input.technique === 'continu'
     ? 'chemisage continu'
     : input.technique === 'manchette'
@@ -333,13 +403,14 @@ export function buildDevisChemisage(opts: {
     lexique: LEXIQUE_CHEMISAGE,
     conditions: {
       delai_execution: 'À convenir à la signature du devis',
-      duree_chantier: input.technique === 'manchette' ? 'Une demi-journée à une journée' : 'Une à deux journées selon la longueur',
+      duree_chantier: input.chiffrage === 'forfait' || input.technique === 'manchette' ? 'Une demi-journée à une journée' : 'Une à deux journées selon la longueur',
       garanties: textGaranties(params.garantieAns),
       assurance: params.mentionResponsabilite,
       particulieres: 'Accès aux regards et au point d\'entrée de la canalisation à garantir. Ne pas utiliser les évacuations pendant le temps de polymérisation indiqué par le technicien.',
     },
     non_garantie: `Sont exclus de la garantie : ${EXCLUSIONS_CHEMISAGE.join(' ; ')}.`,
     mentions_legales: [
+      ...(opts.tvaTaux === 0 ? ['TVA non applicable — art. 293 B du CGI.'] : []),
       params.mentionResponsabilite,
       'Le diagnostic repose sur l\'inspection caméra réalisée avant travaux ; toute découverte imprévue (canalisation effondrée, déformation excessive, contre-pente, défaut hors zone) fera l\'objet d\'un avenant avant poursuite des travaux.',
       'Indemnité forfaitaire de recouvrement en cas de retard de paiement : 40 € (art. L.441-10 du Code de commerce). Pas d\'escompte pour paiement anticipé.',

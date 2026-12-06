@@ -21,6 +21,8 @@ import {
   RESEAUX,
   RESINES,
   TECHNIQUES,
+  FORFAITS_PACKER,
+  FORFAIT_PACKER_COMPREND,
   buildDevisChemisage,
   buildLignesChemisage,
   type ChemisageInput,
@@ -77,7 +79,7 @@ export default function DevisChemisagePage() {
   const [realisations, setRealisations] = useState<string[]>([])
   /** Prix saisis à la main (clé = type de tarif) quand l'utilisateur ajuste une ligne. */
   const [prixSaisis, setPrixSaisis] = useState<Record<string, number>>({})
-  const [tvaTaux, setTvaTaux] = useState(10)
+  const [tvaTaux, setTvaTaux] = useState(0)
   const [validiteJours, setValiditeJours] = useState(30)
 
   const [devis, setDevis] = useState<DevisData | null>(null)
@@ -125,8 +127,12 @@ export default function DevisChemisagePage() {
   const manquants: string[] = []
   if (!clientNom.trim()) manquants.push('nom du client')
   if (input.desordres.length === 0) manquants.push('au moins un désordre constaté')
-  if ((input.technique === 'continu' || input.technique === 'mixte') && !(input.longueurChemiseeMl > 0)) manquants.push('longueur à chemiser')
-  if ((input.technique === 'manchette' || input.technique === 'mixte') && !(input.nbManchettes > 0)) manquants.push('nombre de manchettes')
+  if (input.chiffrage === 'forfait') {
+    if (!input.forfaitAcces) manquants.push('forfait (niveau d\'accès)')
+  } else {
+    if ((input.technique === 'continu' || input.technique === 'mixte') && !(input.longueurChemiseeMl > 0)) manquants.push('longueur à chemiser')
+    if ((input.technique === 'manchette' || input.technique === 'mixte') && !(input.nbManchettes > 0)) manquants.push('nombre de manchettes')
+  }
   if (lignesSansPrix.length > 0) manquants.push(`prix de ${lignesSansPrix.length} ligne${lignesSansPrix.length > 1 ? 's' : ''}`)
 
   async function voirDevis() {
@@ -341,7 +347,53 @@ export default function DevisChemisagePage() {
           <PhotosAvantUploader photos={photosAvant} onChange={setPhotosAvant} />
         </Bloc>
 
-        <Bloc n={3} titre="Technique de réhabilitation sans casse">
+        <Bloc n={3} titre={input.chiffrage === 'forfait' ? 'Forfait réparation au packer — tout compris' : 'Technique de réhabilitation sans casse'}
+          aside={
+            <button type="button" onClick={() => set('chiffrage', input.chiffrage === 'forfait' ? 'detail' : 'forfait')}
+              className="text-xs font-semibold text-slate-500 hover:underline">
+              {input.chiffrage === 'forfait' ? 'Chiffrage au détail' : '← Revenir aux forfaits'}
+            </button>
+          }>
+          {input.chiffrage === 'forfait' ? (
+            <>
+              <p className="text-sm text-slate-600">Le prix dépend uniquement de l&apos;accès, sans condition de diamètre ni de métrage.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {FORFAITS_PACKER.map(f => {
+                  const t = tarifs.find(x => x.type === f.tarifType)
+                  const on = input.forfaitAcces === f.id
+                  return (
+                    <button key={f.id} type="button" onClick={() => set('forfaitAcces', f.id)}
+                      className={`text-left rounded-xl border px-4 py-3 transition ${on ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-200 bg-white hover:border-slate-400'}`}>
+                      <div className="text-sm font-semibold">{f.label}</div>
+                      <div className={`text-xl font-black ${on ? 'text-white' : 'text-[#0e2a52]'}`}>{t && t.prix_min > 0 ? fmtEUR(t.prix_min) : 'prix à saisir'}</div>
+                    </button>
+                  )
+                })}
+              </div>
+              <Champ label="Accès (noté sur le devis)">
+                <input className={inputCls} value={input.acces} onChange={e => set('acces', e.target.value)} placeholder="ex. regard en cave, accès par la cour, 3e étage sans ascenseur…" />
+              </Champ>
+              <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-sm text-slate-600">
+                <p className="font-semibold text-slate-800 mb-1">Compris dans le forfait</p>
+                <ul className="list-disc pl-5 space-y-0.5">{FORFAIT_PACKER_COMPREND.map(c => <li key={c}>{c}</li>)}</ul>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Champ label="Résine">
+                  <select className={inputCls} value={input.resine} onChange={e => set('resine', e.target.value as ChemisageInput['resine'])}>
+                    {RESINES.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+                  </select>
+                </Champ>
+                <Champ label="Polymérisation">
+                  <select className={inputCls} value={input.polymerisation} onChange={e => set('polymerisation', e.target.value as ChemisageInput['polymerisation'])}>
+                    {POLYMERISATIONS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  </select>
+                </Champ>
+              </div>
+              <Champ label="Observations (facultatif, reprises dans le devis)">
+                <textarea className={inputCls} rows={2} value={input.observations} onChange={e => set('observations', e.target.value)} />
+              </Champ>
+            </>
+          ) : (<>
           <div className="flex flex-wrap gap-2">
             {TECHNIQUES.map(t => <Chip key={t.id} on={input.technique === t.id} onClick={() => set('technique', t.id)}>{t.label}</Chip>)}
           </div>
@@ -389,12 +441,13 @@ export default function DevisChemisagePage() {
           <Champ label="Observations (facultatif, reprises dans le devis)">
             <textarea className={inputCls} rows={2} value={input.observations} onChange={e => set('observations', e.target.value)} />
           </Champ>
+          </>)}
         </Bloc>
 
         <Bloc n={4} titre="Chiffrage — prix lus dans tes tarifs"
           aside={isCollegue ? undefined : <Link href="/reglages/prestations" className="text-xs font-semibold text-cyan-700 hover:underline">Gérer les tarifs ↗</Link>}>
           {lignes.length === 0 ? (
-            <p className="text-sm text-slate-500">Choisis la technique et les quantités pour voir les lignes.</p>
+            <p className="text-sm text-slate-500">{input.chiffrage === 'forfait' ? 'Choisis le forfait selon l\'accès.' : 'Choisis la technique et les quantités pour voir les lignes.'}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -416,7 +469,9 @@ export default function DevisChemisagePage() {
                         </td>
                         <td className="py-2 text-right whitespace-nowrap">{l.qte} {l.unite}</td>
                         <td className="py-2 text-right">
-                          <input
+                          {input.chiffrage === 'forfait' && !p.tarifManquant ? (
+                            <span className="tabular-nums">{fmtEUR(l.pu_ht)}</span>
+                          ) : <input
                             type="number" min={0} step="0.01"
                             value={l.pu_ht > 0 ? l.pu_ht : ''}
                             placeholder="à saisir"
@@ -430,7 +485,7 @@ export default function DevisChemisagePage() {
                               })
                             }}
                             className={`w-24 text-right border rounded-md px-2 py-1 ${l.pu_ht > 0 ? 'border-slate-300' : 'border-amber-400 bg-amber-50'}`}
-                          />
+                          />}
                         </td>
                         <td className="py-2 text-right font-semibold tabular-nums whitespace-nowrap">{l.pu_ht > 0 ? fmtEUR(l.pu_ht * l.qte) : '—'}</td>
                       </tr>
@@ -444,6 +499,7 @@ export default function DevisChemisagePage() {
             <div className="flex gap-2">
               <Champ label="TVA">
                 <select className={inputCls} value={tvaTaux} onChange={e => setTvaTaux(Number(e.target.value))}>
+                  <option value={0}>Sans TVA (art. 293 B du CGI)</option>
                   <option value={10}>10 % (logement de plus de 2 ans)</option>
                   <option value={20}>20 %</option>
                 </select>
@@ -454,7 +510,7 @@ export default function DevisChemisagePage() {
             </div>
             <div className="text-right">
               <div className="text-xs text-slate-500">Total HT {fmtEUR(totalHT)}</div>
-              <div className="text-lg font-black text-[#0e2a52]">{fmtEUR(totalTTC)} TTC</div>
+              <div className="text-lg font-black text-[#0e2a52]">{tvaTaux === 0 ? `${fmtEUR(totalTTC)} net` : `${fmtEUR(totalTTC)} TTC`}</div>
             </div>
           </div>
         </Bloc>
@@ -474,7 +530,7 @@ export default function DevisChemisagePage() {
           <div className="text-xs text-slate-600 min-w-0">
             {manquants.length
               ? <span className="text-amber-700 font-semibold">À compléter : {manquants.join(' · ')}</span>
-              : <span className="text-emerald-700 font-semibold">✓ Prêt — {fmtEUR(totalTTC)} TTC</span>}
+              : <span className="text-emerald-700 font-semibold">✓ Prêt — {fmtEUR(totalTTC)} {tvaTaux === 0 ? 'net' : 'TTC'}</span>}
           </div>
           <button type="button" onClick={voirDevis} disabled={manquants.length > 0}
             className="shrink-0 bg-[#0e2a52] hover:bg-[#13396f] text-white rounded-xl px-5 py-3 font-bold text-sm disabled:opacity-40">

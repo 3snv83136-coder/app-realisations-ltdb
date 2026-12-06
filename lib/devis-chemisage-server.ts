@@ -3,6 +3,7 @@ import { getParametre } from "@/lib/parametres"
 import { resolvePhotoCategory } from "@/lib/photo-categories"
 import {
   DIAMETRES,
+  FORFAITS_PACKER,
   TARIF_TYPES,
   isCategorieRealisation,
   type CategorieRealisation,
@@ -33,6 +34,7 @@ export function typesTarifsChemisage(): string[] {
     TARIF_TYPES.reouverture,
     ...DIAMETRES.map(TARIF_TYPES.continu),
     ...DIAMETRES.map(TARIF_TYPES.manchette),
+    ...FORFAITS_PACKER.map(f => f.tarifType),
   ]
 }
 
