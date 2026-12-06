@@ -1,5 +1,5 @@
 'use client'
-import { signIn } from "next-auth/react"
+import { signIn, signOut } from "next-auth/react"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -35,7 +35,9 @@ export default function LoginPage() {
   useEffect(() => {
     const revoked = new URLSearchParams(window.location.search).get('revoked')
     if (revoked === '1') {
-      setError('Votre accès a été révoqué ou a expiré. Contactez le gérant pour un nouvel accès.')
+      // Efface la session révoquée encore présente dans le navigateur
+      signOut({ redirect: false }).catch((e: unknown) => console.error('[login] nettoyage session', e))
+      setError('Session terminée : ton accès a été coupé ou a expiré. Reconnecte-toi, ou demande un nouveau lien au gérant.')
     }
   }, [])
 
