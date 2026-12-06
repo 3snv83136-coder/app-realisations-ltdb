@@ -2,6 +2,12 @@ import { auth } from "@/lib/auth"
 import { homePathForRole, isTechApiAllowed, isTechPageAllowed } from "@/lib/auth-routes"
 import { isDemoAccessActive } from "@/lib/demo-access"
 import { isCompteTechActive } from "@/lib/comptes-tech"
+import {
+  CHEMISAGE_HOME,
+  isAccesChemisageSessionActive,
+  isChemisageApiAllowed,
+  isChemisagePageAllowed,
+} from "@/lib/acces-chemisage"
 import { NextResponse } from "next/server"
 
 const INTERVENTION_FICHE = /^\/intervention\/([^/]+)$/
@@ -28,6 +34,7 @@ const PUBLIC_PREFIXES = [
   "/api/facture/stop-reminders",
   "/api/cron/",
   "/avis-pj", // SMS avis Pages Jaunes (redirection publique)
+  "/acces/", // lien d'accès collègue (le jeton est vérifié à la connexion)
 ]
 
 export default auth(async (req) => {
@@ -108,6 +115,27 @@ export default auth(async (req) => {
       return NextResponse.json({ error: "Accès refusé" }, { status: 403 })
     }
     return NextResponse.redirect(new URL("/", req.nextUrl.origin))
+  }
+
+  // Collègue chemisage : uniquement l'onglet Devis Chemisage, lien révocable à chaud
+  if (role === "chemisage") {
+    const stillActive = await isAccesChemisageSessionActive(req.auth.user?.name || "")
+    if (!stillActive) {
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json({ error: "Accès révoqué", revoked: true }, { status: 401 })
+      }
+      const signOutUrl = new URL("/api/auth/signout", req.nextUrl.origin)
+      signOutUrl.searchParams.set("callbackUrl", "/login?revoked=1")
+      return NextResponse.redirect(signOutUrl)
+    }
+    if (pathname.startsWith("/api/")) {
+      if (!isChemisageApiAllowed(pathname)) {
+        return NextResponse.json({ error: "Accès refusé" }, { status: 403 })
+      }
+    } else if (!isChemisagePageAllowed(pathname)) {
+      return NextResponse.redirect(new URL(CHEMISAGE_HOME, req.nextUrl.origin))
+    }
+    return NextResponse.next()
   }
 
   if (role === "tech") {

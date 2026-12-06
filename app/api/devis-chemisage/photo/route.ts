@@ -29,6 +29,9 @@ export async function POST(req: NextRequest) {
   if (file.size > 10 * 1024 * 1024) return NextResponse.json({ error: "Photo trop lourde (max 10 Mo)" }, { status: 413 })
 
   const kind = form.get('kind') === 'banque' ? 'banque' : 'avant'
+  if (kind === 'banque' && session.user.role === 'chemisage') {
+    return NextResponse.json({ error: "Import dans la banque réservé au gérant" }, { status: 403 })
+  }
   const categorieRaw = String(form.get('categorie') || 'gaine')
   const categorie = isCategorieRealisation(categorieRaw) ? categorieRaw : 'chantier'
   const legende = String(form.get('legende') || '').trim().slice(0, 200)

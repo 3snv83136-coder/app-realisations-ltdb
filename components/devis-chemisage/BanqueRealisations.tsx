@@ -16,6 +16,8 @@ type Props = {
   selection: string[]
   onSelectionChange: (urls: string[]) => void
   isAdmin: boolean
+  /** Peut enrichir la banque (masqué pour un accès collègue). */
+  canImport?: boolean
 }
 
 type Item = { key: string; url: string; legende: string; categorie: CategorieRealisation | 'schema'; source: PhotoBanque['source'] | 'schema'; id?: string }
@@ -24,7 +26,7 @@ type Item = { key: string; url: string; legende: string; categorie: CategorieRea
  * Banque d'images de réalisations : imports du gérant, photos « après » des
  * chantiers de chemisage et schémas fournis. On en coche jusqu'à 4 pour le devis.
  */
-export default function BanqueRealisations({ banque, onBanqueChange, selection, onSelectionChange, isAdmin }: Props) {
+export default function BanqueRealisations({ banque, onBanqueChange, selection, onSelectionChange, isAdmin, canImport = true }: Props) {
   const [filtre, setFiltre] = useState<CategorieRealisation | 'schema' | 'tout'>('tout')
   const [cat, setCat] = useState<CategorieRealisation>('gaine')
   const [legende, setLegende] = useState('')
@@ -136,7 +138,7 @@ export default function BanqueRealisations({ banque, onBanqueChange, selection, 
         Les photos « après » de tes interventions de chemisage apparaissent ici automatiquement.
       </p>
 
-      <div className="border-t border-slate-100 pt-3 space-y-2">
+      {canImport && <div className="border-t border-slate-100 pt-3 space-y-2">
         <p className="text-sm font-bold text-slate-800">Ajouter des réalisations à la banque</p>
         <div className="flex flex-wrap gap-2 items-center">
           <select value={cat} onChange={e => setCat(e.target.value as CategorieRealisation)} className="border border-slate-300 rounded-lg px-2 py-2 text-sm">
@@ -152,7 +154,7 @@ export default function BanqueRealisations({ banque, onBanqueChange, selection, 
           </button>
         </div>
         {error && <p className="text-xs text-red-700 font-semibold">⚠ {error}</p>}
-      </div>
+      </div>}
     </div>
   )
 }

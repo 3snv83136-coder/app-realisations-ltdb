@@ -2,9 +2,10 @@ import { auth } from "@/lib/auth"
 import { getSupabaseOrNull } from "@/lib/supabase"
 import type { NextRequest } from "next/server"
 import { isInternalApiCall } from "@/lib/internal-auth"
+import type { AuthRole } from "@/lib/auth-users"
 
 export type SessionUser = {
-  role?: "admin" | "tech"
+  role?: AuthRole
   technicienId?: string | null
   login?: string | null
 }
@@ -30,6 +31,7 @@ export async function assertInterventionAccess(
   user: SessionUser | null,
 ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   if (!user) return { ok: false, status: 401, error: "Non authentifié" }
+  if (user.role === "chemisage") return { ok: false, status: 403, error: "Accès refusé" }
   if (user.role !== "tech" || !user.technicienId) return { ok: true }
 
   const sb = getSupabaseOrNull()
@@ -70,6 +72,7 @@ export async function requireAccordAccess(
   if (isInternalApiCall(req)) return { ok: true }
   const user = await getSessionUser()
   if (!user) return { ok: false, status: 401, error: "Non authentifié" }
+  if (user.role === "chemisage") return { ok: false, status: 403, error: "Accès refusé" }
   if (user.role !== "tech" || !user.technicienId) return { ok: true }
 
   const sb = getSupabaseOrNull()

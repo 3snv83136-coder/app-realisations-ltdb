@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import dynamic from "next/dynamic"
-import { useSession } from "next-auth/react"
+import { signOut, useSession } from "next-auth/react"
 import AppTabs from "@/components/AppTabs"
 import DevisTabs from "@/components/DevisTabs"
 import ClientAutocomplete from "@/components/ClientAutocomplete"
@@ -34,6 +34,7 @@ import { Bloc, Champ, Chip, inputCls } from "@/components/devis-chemisage/ui"
 import PhotosAvantUploader from "@/components/devis-chemisage/PhotosAvantUploader"
 import BanqueRealisations from "@/components/devis-chemisage/BanqueRealisations"
 import GarantiesEditor from "@/components/devis-chemisage/GarantiesEditor"
+import AccesCollegues from "@/components/devis-chemisage/AccesCollegues"
 
 const DevisDownloadButton = dynamic(() => import("@/components/DevisPDF"), { ssr: false })
 const SaveDocumentButton = dynamic(() => import("@/components/SaveDocumentButton"), { ssr: false })
@@ -48,7 +49,9 @@ function absolu(url: string): string {
 
 export default function DevisChemisagePage() {
   const { data: session } = useSession()
-  const isAdmin = !!session?.user && session.user.role !== 'tech'
+  const isAdmin = session?.user?.role === 'admin' && !session.user.isDemo
+  /** Accès collègue par lien : rien d'autre que ce formulaire. */
+  const isCollegue = session?.user?.role === 'chemisage'
 
   const [etape, setEtape] = useState<Etape>('saisie')
   const [loading, setLoading] = useState(true)
@@ -159,7 +162,20 @@ export default function DevisChemisagePage() {
     window.scrollTo({ top: 0 })
   }
 
-  const header = (
+  const header = isCollegue ? (
+    <header className="bg-white border-b border-slate-200 sticky-safe z-10">
+      <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-black text-[#0e2a52]">Les Techniciens du Débouchage</p>
+          <p className="text-xs text-slate-500">Devis chemisage — accès collègue</p>
+        </div>
+        <button type="button" onClick={() => signOut({ callbackUrl: '/login' })}
+          className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-semibold hover:bg-slate-50">
+          Se déconnecter
+        </button>
+      </div>
+    </header>
+  ) : (
     <>
       <header className="bg-white border-b border-slate-200 sticky-safe z-10">
         <div className="max-w-4xl mx-auto px-4 py-3"><AppTabs /></div>
@@ -252,7 +268,9 @@ export default function DevisChemisagePage() {
         <Bloc n={1} titre="Client & chantier">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Champ label="Nom du client">
-              <ClientAutocomplete
+              {isCollegue ? (
+                <input className={inputCls} value={clientNom} onChange={e => setClientNom(e.target.value)} placeholder="M. Dupont / Syndic…" />
+              ) : <ClientAutocomplete
                 value={clientNom}
                 onChange={setClientNom}
                 onSelect={c => {
@@ -264,7 +282,7 @@ export default function DevisChemisagePage() {
                   setClientSiret(c.siret || '')
                 }}
                 placeholder="M. Dupont / Syndic…"
-              />
+              />}
             </Champ>
             <Champ label="Email"><input className={inputCls} type="email" value={clientEmail} onChange={e => setClientEmail(e.target.value)} /></Champ>
             <Champ label="Adresse"><input className={inputCls} value={clientAdresse} onChange={e => setClientAdresse(e.target.value)} /></Champ>
@@ -372,7 +390,7 @@ export default function DevisChemisagePage() {
         </Bloc>
 
         <Bloc n={4} titre="Chiffrage — prix lus dans tes tarifs"
-          aside={<Link href="/reglages/prestations" className="text-xs font-semibold text-cyan-700 hover:underline">Gérer les tarifs ↗</Link>}>
+          aside={isCollegue ? undefined : <Link href="/reglages/prestations" className="text-xs font-semibold text-cyan-700 hover:underline">Gérer les tarifs ↗</Link>}>
           {lignes.length === 0 ? (
             <p className="text-sm text-slate-500">Choisis la technique et les quantités pour voir les lignes.</p>
           ) : (
@@ -391,7 +409,7 @@ export default function DevisChemisagePage() {
                         <td className="py-2 pr-2">
                           <div className="font-semibold text-slate-800">{l.designation}</div>
                           {p.tarifManquant && typeof prixSaisis[p.tarifType] !== 'number' && (
-                            <div className="text-xs text-amber-700 font-semibold">Pas de prix dans tes tarifs — saisis-le ici ou dans Réglages → Prestations</div>
+                            <div className="text-xs text-amber-700 font-semibold">{isCollegue ? 'Pas de prix dans les tarifs — saisis-le ici' : 'Pas de prix dans tes tarifs — saisis-le ici ou dans Réglages → Prestations'}</div>
                           )}
                         </td>
                         <td className="py-2 text-right whitespace-nowrap">{l.qte} {l.unite}</td>
@@ -440,12 +458,14 @@ export default function DevisChemisagePage() {
         </Bloc>
 
         <Bloc n={5} titre="Photos de réalisations (banque d'images)">
-          <BanqueRealisations banque={banque} onBanqueChange={setBanque} selection={realisations} onSelectionChange={setRealisations} isAdmin={isAdmin} />
+          <BanqueRealisations banque={banque} onBanqueChange={setBanque} selection={realisations} onSelectionChange={setRealisations} isAdmin={isAdmin} canImport={!isCollegue} />
         </Bloc>
 
         <Bloc n={6} titre="Garanties imprimées sur le devis">
           <GarantiesEditor params={params} onSaved={setParams} canEdit={isAdmin} />
         </Bloc>
+
+        {isAdmin && <AccesCollegues />}
       </main>
 
       <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 px-4 py-3 z-20 pb-[max(0.75rem,env(safe-area-inset-bottom))]">

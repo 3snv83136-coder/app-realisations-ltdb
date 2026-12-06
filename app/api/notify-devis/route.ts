@@ -7,6 +7,7 @@ import { persistDevis } from "@/lib/persist"
 import { getTelPrincipal } from "@/lib/parametres"
 import { getSessionUser } from "@/lib/intervention-access"
 import { permissionsForSession } from "@/lib/tech-permissions"
+import { checkDevisChemisagePourPartenaire } from "@/lib/acces-chemisage"
 
 export const maxDuration = 30
 
@@ -19,7 +20,8 @@ function getBaseUrl(req: NextRequest): string {
 }
 
 export async function POST(req: NextRequest) {
-  const perms = await permissionsForSession(await getSessionUser())
+  const sessionUser = await getSessionUser()
+  const perms = await permissionsForSession(sessionUser)
   if (!perms.envoyer_devis) {
     return NextResponse.json({ error: "Envoi de devis non autorisé pour ce compte" }, { status: 403 })
   }
@@ -29,6 +31,12 @@ export async function POST(req: NextRequest) {
     body = await req.json()
   } catch {
     return NextResponse.json({ error: 'JSON invalide' }, { status: 400 })
+  }
+
+  if (sessionUser?.role === 'chemisage') {
+    const refus = await checkDevisChemisagePourPartenaire(body)
+    if (refus) return NextResponse.json({ error: refus }, { status: 403 })
+    delete body.interventionId
   }
 
   const clientEmail = typeof body.clientEmail === 'string' ? body.clientEmail : undefined
