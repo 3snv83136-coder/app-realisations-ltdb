@@ -16,8 +16,8 @@ export default function AvisGooglePage() {
       <main className="max-w-3xl mx-auto px-4 py-6 pb-24 space-y-5">
         <header>
           <div className="flex items-center gap-2 text-xs text-slate-500 mb-2">
-            <Link href="/admin-world" className="hover:text-[#0e2a52] font-semibold">
-              ← Admin of the World
+            <Link href="/crm-plus" className="hover:text-[#0e2a52] font-semibold">
+              ← CRM plus
             </Link>
           </div>
           <div className="text-4xl mb-1">⭐</div>
