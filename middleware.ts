@@ -37,6 +37,28 @@ const PUBLIC_PREFIXES = [
   "/acces/", // lien d'accès collègue (le jeton est vérifié à la connexion)
 ]
 
+/** Cookies de session Auth.js (v5 et anciens noms next-auth, http et https). */
+const SESSION_COOKIES = [
+  "authjs.session-token",
+  "__Secure-authjs.session-token",
+  "next-auth.session-token",
+  "__Secure-next-auth.session-token",
+]
+
+/**
+ * Déconnexion forcée (accès révoqué) : efface la session et renvoie
+ * directement sur /login avec le message, sans la page de confirmation
+ * « Signout » en anglais d'Auth.js.
+ */
+function forcedLogout(origin: string): NextResponse {
+  const res = NextResponse.redirect(new URL("/login?revoked=1", origin))
+  for (const name of SESSION_COOKIES) {
+    res.cookies.set(name, "", { path: "/", maxAge: 0, secure: name.startsWith("__Secure-") })
+    for (let i = 0; i < 5; i++) res.cookies.set(`${name}.${i}`, "", { path: "/", maxAge: 0, secure: name.startsWith("__Secure-") })
+  }
+  return res
+}
+
 export default auth(async (req) => {
   const { pathname } = req.nextUrl
   const role = req.auth?.user?.role
@@ -73,9 +95,7 @@ export default auth(async (req) => {
       if (pathname.startsWith("/api/")) {
         return NextResponse.json({ error: "Accès révoqué", revoked: true }, { status: 401 })
       }
-      const signOutUrl = new URL("/api/auth/signout", req.nextUrl.origin)
-      signOutUrl.searchParams.set("callbackUrl", "/login?revoked=1")
-      return NextResponse.redirect(signOutUrl)
+      return forcedLogout(req.nextUrl.origin)
     }
   }
 
@@ -87,9 +107,7 @@ export default auth(async (req) => {
       if (pathname.startsWith("/api/")) {
         return NextResponse.json({ error: "Compte désactivé", revoked: true }, { status: 401 })
       }
-      const signOutUrl = new URL("/api/auth/signout", req.nextUrl.origin)
-      signOutUrl.searchParams.set("callbackUrl", "/login?revoked=1")
-      return NextResponse.redirect(signOutUrl)
+      return forcedLogout(req.nextUrl.origin)
     }
   }
 
@@ -124,9 +142,7 @@ export default auth(async (req) => {
       if (pathname.startsWith("/api/")) {
         return NextResponse.json({ error: "Accès révoqué", revoked: true }, { status: 401 })
       }
-      const signOutUrl = new URL("/api/auth/signout", req.nextUrl.origin)
-      signOutUrl.searchParams.set("callbackUrl", "/login?revoked=1")
-      return NextResponse.redirect(signOutUrl)
+      return forcedLogout(req.nextUrl.origin)
     }
     if (pathname.startsWith("/api/")) {
       if (!isChemisageApiAllowed(pathname)) {
