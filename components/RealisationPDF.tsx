@@ -208,8 +208,8 @@ const s = StyleSheet.create({
   /* Photos */
   photosWrap: { marginTop: 6 },
   photosIntro: { color: C.text, fontSize: 9.5, marginBottom: 10 },
-  photosGrid: {
-    flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -6,
+  photosRow: {
+    flexDirection: 'row', marginHorizontal: -6, flexShrink: 0,
   },
   photoCell: {
     width: '50%', paddingHorizontal: 6, marginBottom: 12,
@@ -218,7 +218,7 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: C.border,
     padding: 6, backgroundColor: C.white,
   },
-  photoImg: { width: '100%', height: 130, objectFit: 'cover' },
+  photoImg: { width: '100%', height: 130, objectFit: 'cover', flexShrink: 0 },
   photoCap: {
     marginTop: 6, color: C.text, fontSize: 8,
     textAlign: 'center', paddingHorizontal: 2,
@@ -733,16 +733,22 @@ const SectionCard = ({
     accent === 'red' ? s.cardAccentRed :
     accent === 'green' ? s.cardAccentGreen :
     s.cardAccentBlue
+  const [first, ...rest] = React.Children.toArray(children)
   return (
     <View
       style={[s.sectionBlock, s.card, accentStyle]}
-      wrap={splitable ? undefined : false}
-      minPresenceAhead={splitable ? minPresenceAhead : Math.max(minPresenceAhead, 88)}
+      // Ne PAS passer wrap={undefined} : react-pdf teste `'wrap' in props`,
+      // une valeur undefined rend le bloc insécable (tout écrasé sur une page).
+      {...(splitable ? {} : { wrap: false })}
+      {...(splitable ? {} : { minPresenceAhead: Math.max(minPresenceAhead, 88) })}
     >
-      <View wrap={false} minPresenceAhead={36}>
+      {/* Titre + premier élément insécables : jamais de titre seul en bas de page
+          (le titre étant le 1er enfant du bloc, minPresenceAhead n'y suffit pas). */}
+      <View wrap={false}>
         <Text style={[s.cardTitle, { marginBottom: 8 }]}>{num} — {title}</Text>
+        {first}
       </View>
-      {children}
+      {rest}
     </View>
   )
 }
@@ -1048,26 +1054,37 @@ export function RealisationDocument({
               splitable
               minPresenceAhead={120}
             >
-              <Text style={s.photosIntro}>
-                {/travaux|pompe|curage|assain/i.test(typeIntervention || '')
-                  ? 'Chaque photo illustre une étape du chantier. Lisez la légende sous le cliché pour comprendre ce qui a été réalisé.'
-                  : "Clichés pris lors de l'intervention, annexés au présent rapport à titre de constat :"}
-              </Text>
-              <View style={s.photosGrid}>
-                {photos!.map((p, i) => (
-                  <View key={i} style={s.photoCell} wrap={false}>
-                    <View style={s.photoCard}>
-                      {/* eslint-disable-next-line jsx-a11y/alt-text */}
-                      <Image src={p.url} style={s.photoImg} />
-                      <Text style={s.photoCap}>
-                        {p.legende
-                          ? p.legende
-                          : `Étape ${i + 1} — photo chantier`}
-                      </Text>
-                    </View>
+              {/* Une ligne de 2 photos = un bloc insécable : les lignes passent
+                  d'une page à l'autre (une grille flexWrap unique était coupée
+                  à la première page et les photos suivantes disparaissaient).
+                  L'introduction reste collée à la première ligne. */}
+              {Array.from({ length: Math.ceil(photos!.length / 2) }, (_, r) => photos!.slice(r * 2, r * 2 + 2)).map((row, r) => (
+                <View key={r} wrap={false}>
+                  {r === 0 && (
+                    <Text style={s.photosIntro}>
+                      {/travaux|pompe|curage|assain/i.test(typeIntervention || '')
+                        ? 'Chaque photo illustre une étape du chantier. Lisez la légende sous le cliché pour comprendre ce qui a été réalisé.'
+                        : "Clichés pris lors de l'intervention, annexés au présent rapport à titre de constat :"}
+                    </Text>
+                  )}
+                  <View style={s.photosRow}>
+                    {row.map((p, j) => {
+                      const i = r * 2 + j
+                      return (
+                        <View key={i} style={s.photoCell}>
+                          <View style={s.photoCard}>
+                            {/* eslint-disable-next-line jsx-a11y/alt-text */}
+                            <Image src={p.url} style={s.photoImg} />
+                            <Text style={s.photoCap}>
+                              {p.legende ? p.legende : `Étape ${i + 1} — photo chantier`}
+                            </Text>
+                          </View>
+                        </View>
+                      )
+                    })}
                   </View>
-                ))}
-              </View>
+                </View>
+              ))}
             </SectionCard>
           )}
 
