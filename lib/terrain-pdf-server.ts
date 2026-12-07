@@ -68,7 +68,39 @@ async function uploadPdf(
   return url
 }
 
+type RenderedTerrainPdfs = {
+  rapport: Buffer
+  /** null : retour SAV ou pas de facture. */
+  facture: { buffer: Buffer; id: string } | null
+  retourSav: boolean
+}
+
+/**
+ * Aperçu : rend les PDF exactement comme à l'envoi, sans les enregistrer
+ * (le PDF envoyé au client sera identique tant que rien n'est modifié).
+ */
+export async function renderTerrainPdfsPreview(input: GenerateTerrainPdfsInput): Promise<RenderedTerrainPdfs> {
+  return renderTerrainPdfs(input)
+}
+
 export async function generateTerrainPdfsOnServer(input: GenerateTerrainPdfsInput): Promise<GenerateTerrainPdfsResult> {
+  const { interventionId, sb } = input
+  const r = await renderTerrainPdfs(input)
+  const rapport_url = await uploadPdf(sb, interventionId, "rapport", r.rapport)
+  if (!r.facture) {
+    return { rapport_url, facture_url: null, rapport_bytes: r.rapport.byteLength, facture_bytes: 0, retour_sav: true }
+  }
+  const facture_url = await uploadPdf(sb, interventionId, "facture", r.facture.buffer, r.facture.id)
+  return {
+    rapport_url,
+    facture_url,
+    rapport_bytes: r.rapport.byteLength,
+    facture_bytes: r.facture.buffer.byteLength,
+    retour_sav: false,
+  }
+}
+
+async function renderTerrainPdfs(input: GenerateTerrainPdfsInput): Promise<RenderedTerrainPdfs> {
   const { interventionId, baseUrl, clientNom, sb } = input
 
   const { data: interv, error: intErr } = await sb
@@ -183,14 +215,7 @@ export async function generateTerrainPdfsOnServer(input: GenerateTerrainPdfsInpu
   }
 
   if (retourSav || !facture?.payload) {
-    const rapport_url = await uploadPdf(sb, interventionId, "rapport", rapportBuffer)
-    return {
-      rapport_url,
-      facture_url: null,
-      rapport_bytes: rapportBuf.byteLength,
-      facture_bytes: 0,
-      retour_sav: true,
-    }
+    return { rapport: rapportBuffer, facture: null, retourSav: true }
   }
 
   const adresseLine1 = clientRow?.adresse || (interv.adresse_chantier as string) || ""
@@ -234,16 +259,7 @@ export async function generateTerrainPdfsOnServer(input: GenerateTerrainPdfsInpu
     }) as ReactElement,
   )
 
-  const rapport_url = await uploadPdf(sb, interventionId, "rapport", rapportBuffer)
-  const facture_url = await uploadPdf(sb, interventionId, "facture", Buffer.from(factureBuf), facture.id as string)
-
-  return {
-    rapport_url,
-    facture_url,
-    rapport_bytes: rapportBuf.byteLength,
-    facture_bytes: factureBuf.byteLength,
-    retour_sav: false,
-  }
+  return { rapport: rapportBuffer, facture: { buffer: Buffer.from(factureBuf), id: facture.id as string }, retourSav: false }
 }
 
 export async function terrainPdfsReady(sb: SupabaseClient, interventionId: string): Promise<{
