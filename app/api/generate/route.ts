@@ -93,6 +93,7 @@ export async function POST(req: NextRequest) {
     technicien_titre,
     attestation_anomalie: attestationAnomalieRaw,
     retour_sav: retourSavRaw,
+    date_intervention: dateInterventionRaw,
   } = await req.json()
   const attestationAnomalie = attestationAnomalieRaw === true
   const retourSav = retourSavRaw === true
@@ -117,6 +118,10 @@ export async function POST(req: NextRequest) {
   const cp = code_postal || '83000'
   const cityUrl = `${SITE}/${villeSlug}-${cp}`
   const today = new Date()
+  // Date réelle de l'intervention (le rapport peut être rédigé plus tard) ; repli : aujourd'hui.
+  const dateIntervention = typeof dateInterventionRaw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(dateInterventionRaw)
+    ? new Date(`${dateInterventionRaw.slice(0, 10)}T12:00:00`)
+    : today
   // Numérotation séquentielle basée sur l'heure (évite collisions même jour)
   // Inclut HHMMSS pour éviter les collisions sur la table interventions (ref unique).
   const seq = String(today.getHours()).padStart(2, '0') + String(today.getMinutes()).padStart(2, '0') + String(today.getSeconds()).padStart(2, '0')
@@ -133,7 +138,12 @@ Contexte : RETOUR SAV. Le technicien revient chez un client déjà dépanné, da
 - Ne qualifie pas la première intervention de ratée ou défectueuse, sauf si la dictée le dit explicitement.
 - Pas de section devis ni de chiffrage.` : ''}
 Ville: ${ville} (${cp})
-Date: ${today.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
+Date de l'intervention: ${dateIntervention.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
+
+🚫 LE LECTEUR EST LE CLIENT — RIEN SUR LA FABRICATION DU RAPPORT 🚫
+- N'écris JAMAIS les mots « dictée », « dicté », « enregistrement », « transcription », « le technicien n'a pas précisé » ni aucune formule équivalente.
+- Ne signale JAMAIS une information manquante (« ne précise pas », « non précisé », « aucune cause n'a été précisée », « le mandant n'est pas indiqué »…) : si une information manque, n'en parle simplement pas.
+- Si tu cites une date, utilise uniquement la date de l'intervention ci-dessus.
 
 ⛔ RÈGLES DE FIDÉLITÉ — ZÉRO INVENTION ⛔
 - INTERDIT d'ajouter un outil, une technique, un matériel ou une action non prononcés par le technicien.
@@ -186,7 +196,7 @@ Le PDF sera lu par un client non technicien. Priorité : ULTRA LISIBLE.
 Réponds UNIQUEMENT avec ce JSON (sans markdown, sans backticks) :
 {
   "objet": "objet complet et explicite du rapport (ex: 'Débouchage d'une colonne d'eaux usées et diagnostic réseau — Immeuble collectif')",
-  "contexte": "paragraphe de 3-5 phrases qui plante le décor : qui a mandaté, quel type de site, quelle problématique initiale signalée, date et objectif de l'intervention",
+  "contexte": "paragraphe de 3-5 phrases qui plante le décor : qui a mandaté, quel type de site, quelle problématique initiale signalée, date et objectif de l'intervention — uniquement les éléments connus, sans jamais évoquer ceux qui manquent",
   "localisation": {
     "zone": "description détaillée de la zone d'intervention (3-4 phrases) : nature du lieu, niveau, configuration, point d'accès utilisé",
     "configuration": "description technique du réseau / installation (3-4 phrases) : âge apparent, matériaux, état général, particularités d'accès, absence ou présence de points de visite"

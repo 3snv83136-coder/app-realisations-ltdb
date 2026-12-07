@@ -878,6 +878,7 @@ function StepRapport({ interv, technicien, onSaved, onError }: {
           technicien_titre: technicien?.titre_metier || undefined,
           attestation_anomalie: attestationAnomalie,
           retour_sav: !!interv.retour_sav,
+          date_intervention: interv.date_realisee || interv.date_prevue || undefined,
         }),
         signal: AbortSignal.timeout(180_000),
       })
