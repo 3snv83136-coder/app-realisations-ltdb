@@ -489,6 +489,7 @@ function TerrainPageBody({
             onRefresh={load}
             onError={setError}
             techOnlyMail={isTech}
+            onEditRapport={() => void setStep(3)}
           />
         )}
         {step >= 9 && (
@@ -1976,11 +1977,13 @@ async function prepareTerrainClientPdfs(opts: {
   }
 }
 
-function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMail = false }: {
+function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMail = false, onEditRapport }: {
   interv: Intervention
   client: Client
   onRefresh: () => void | Promise<void>
   onError: (e: string) => void
+  /** Retour à l'étape Rapport pour corriger après l'aperçu. */
+  onEditRapport?: () => void
   /** Technicien : uniquement envoi mail client (pas site / GMB / YouTube) */
   techOnlyMail?: boolean
 }) {
@@ -2525,6 +2528,45 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
           ))}
         </div>
       )}
+
+      <div className="bg-white rounded-2xl border-2 border-slate-200 p-4 space-y-3">
+        <div>
+          <p className="font-bold text-slate-800">👁 Vérifier avant d&apos;envoyer</p>
+          <p className="text-xs text-slate-500">
+            Génère le PDF exactement comme le client le recevra, sans l&apos;envoyer (quelques secondes).
+          </p>
+        </div>
+        <div className={`grid gap-2 ${retourSav ? 'grid-cols-1' : 'grid-cols-2'}`}>
+          <a
+            href={`/api/interventions/${interv.id}/preview-pdf?doc=rapport&nom=${encodeURIComponent(nom.trim())}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-center py-3 rounded-xl border-2 border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-sm"
+          >
+            📄 Aperçu du rapport
+          </a>
+          {!retourSav && (
+            <a
+              href={`/api/interventions/${interv.id}/preview-pdf?doc=facture&nom=${encodeURIComponent(nom.trim())}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-center py-3 rounded-xl border-2 border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-sm"
+            >
+              🧾 Aperçu de la facture
+            </a>
+          )}
+        </div>
+        {onEditRapport && (
+          <button
+            type="button"
+            onClick={onEditRapport}
+            disabled={!!busy}
+            className="w-full text-sm font-semibold text-slate-600 underline disabled:opacity-50"
+          >
+            ✎ Une correction ? Revenir au rapport
+          </button>
+        )}
+      </div>
 
       <div className="space-y-3">
         <button
