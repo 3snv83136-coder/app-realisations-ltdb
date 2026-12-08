@@ -2102,6 +2102,8 @@ function TerrainDiffusionPanel({ interv, client, onRefresh, onError, techOnlyMai
             type_intervention: interv.type_intervention || 'Intervention',
             ville: interv.ville || client?.ville || '',
             code_postal: interv.code_postal || client?.code_postal || '',
+            intervention_id: interv.id,
+            prix_intervention: typeof interv.prix_prevu === 'number' ? interv.prix_prevu : null,
           }),
           retries: 1, timeoutMs: 240_000,
         })

@@ -12,11 +12,11 @@ Génère un dialogue client ↔ technicien style « podcast écrit ».
 
 RÈGLES STRICTES :
 1. 5 à 7 échanges MAX, strictement alternés : client puis technicien (commence par client).
-2. Le client est ANONYME et générique — jamais de nom réel, prénom, adresse, email, téléphone.
+2. Le client est ANONYME et générique — jamais de nom de famille, prénom, n° de rue, adresse complète, email, téléphone. Tu peux citer uniquement le nom de la rue (sans numéro) et la ville.
 3. Questions client = vraies interrogations SEO : pourquoi ça s'est bouché, combien de temps, est-ce que ça peut revenir, comment l'éviter, quel matériel utilisé, etc.
 4. Le technicien explique dans l'ordre : problème → diagnostic → méthode → résultat → prévention.
-5. AUCUN prix en dur, AUCUN numéro de téléphone / adresse / NAP. Pour parler de budget, utilise UNIQUEMENT les placeholders littéraux {PRIX_MIN} et {PRIX_MAX} (ex. « à partir de {PRIX_MIN} € »).
-6. Ton professionnel, clair, français, phrases courtes. Pas de jargon inutile.
+5. AUCUN prix inventé, AUCUN numéro de téléphone / adresse / NAP. Pour le budget, utilise UNIQUEMENT le placeholder littéral {PRIX_INTERVENTION} (ex. « cette intervention a été facturée {PRIX_INTERVENTION} € TTC »). Interdit d'écrire 250 € ou tout autre montant inventé. Si tu mentionnes aussi une fourchette catalogue, utilise {PRIX_MIN}/{PRIX_MAX}, mais le montant de CETTE intervention = toujours {PRIX_INTERVENTION}.
+6. Ton professionnel, clair, français, phrases courtes. Vocabulaire métier précis (buse rotative, flexible HP double tresse, regard maçonné/PVC, Ø 100, caméra de poussée, tête Ø 23 mm, flexible J Ø 7 mm) quand c'est cohérent.
 7. Sortie = JSON STRICT uniquement, aucun texte hors JSON, aucun backtick, aucun markdown.
 Format exact :
 {"items":[{"role":"client","texte":"..."},{"role":"technicien","texte":"..."}]}`
@@ -50,15 +50,33 @@ export function normalizeDialogueQa(raw: unknown): DialogueQa | null {
   return { items }
 }
 
+export type PrixRealisation = {
+  min: number
+  max: number
+  /** Montant exact de l'intervention (TTC de préférence) quand connu. */
+  intervention?: number
+}
+
 export function remplacerPlaceholdersPrix(
   texte: string,
-  prix: { min: number; max: number },
+  prix: PrixRealisation,
 ): string {
   const min = String(Math.round(prix.min))
   const max = String(Math.round(prix.max))
-  return texte
-    .replace(/\{PRIX_MIN\}/g, min)
-    .replace(/\{PRIX_MAX\}/g, max)
+  const exact = typeof prix.intervention === "number" && prix.intervention > 0
+    ? String(Math.round(prix.intervention))
+    : (prix.min === prix.max ? min : "")
+  let out = texte
+    .replace(/\{PRIX_INTERVENTION\}/g, exact || min)
+    .replace(/\{PRIX_MIN\}/g, exact || min)
+    .replace(/\{PRIX_MAX\}/g, exact || max)
+  // Si on a un montant unique, neutralise les formulations « à partir de / entre »
+  if (exact) {
+    out = out
+      .replace(new RegExp(`à partir de ${exact}\\s*€?`, "gi"), `${exact} €`)
+      .replace(new RegExp(`entre ${exact}\\s*€?\\s*et ${exact}\\s*€?`, "gi"), `${exact} €`)
+  }
+  return out
 }
 
 /** Extrait les paires question(client) → réponse(technicien) pour FAQPage. */
@@ -110,10 +128,16 @@ function stripAccents(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
 }
 
-/** Lit min/max depuis la table `tarifs` (jamais de prix hardcodés). */
+function asPositiveAmount(raw: unknown): number | null {
+  const n = typeof raw === "number" ? raw : Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return null
+  return n
+}
+
+/** Lit min/max depuis la table `tarifs` (repli catalogue uniquement). */
 export async function resolvePrixPlaceholdersForType(
   typeIntervention?: string | null,
-): Promise<{ min: number; max: number } | null> {
+): Promise<PrixRealisation | null> {
   const sb = getSupabaseOrNull()
   if (!sb) return null
 
@@ -155,23 +179,97 @@ export async function resolvePrixPlaceholdersForType(
   }
 }
 
+/**
+ * Prix pour une étude de cas / réalisation :
+ * 1) montant exact de l'intervention (prix_prevu ou facture TTC)
+ * 2) sinon catalogue tarifs
+ * Jamais 250 inventé si le chantier a un vrai montant.
+ */
+export async function resolvePrixPourRealisation(opts: {
+  typeIntervention?: string | null
+  montantIntervention?: number | null
+  interventionId?: string | null
+}): Promise<PrixRealisation | null> {
+  const direct = asPositiveAmount(opts.montantIntervention)
+  if (direct != null) {
+    return { min: direct, max: direct, intervention: direct }
+  }
+
+  const sb = getSupabaseOrNull()
+  const id = (opts.interventionId || "").trim()
+  if (sb && id) {
+    const { data: interv } = await sb
+      .from("interventions")
+      .select("prix_prevu")
+      .eq("id", id)
+      .maybeSingle()
+    const fromInterv = asPositiveAmount(interv?.prix_prevu)
+    if (fromInterv != null) {
+      return { min: fromInterv, max: fromInterv, intervention: fromInterv }
+    }
+
+    const { data: facture } = await sb
+      .from("documents")
+      .select("montant_ttc, montant_ht")
+      .eq("intervention_id", id)
+      .eq("type", "facture")
+      .neq("statut", "annule")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    const fromFa =
+      asPositiveAmount(facture?.montant_ttc)
+      ?? asPositiveAmount(facture?.montant_ht)
+    if (fromFa != null) {
+      return { min: fromFa, max: fromFa, intervention: fromFa }
+    }
+  }
+
+  return resolvePrixPlaceholdersForType(opts.typeIntervention)
+}
+
+function stripPrixPlaceholders(texte: string): string {
+  return texte
+    .replace(/à partir de \{PRIX_MIN\}\s*€?/gi, "sur devis")
+    .replace(/entre \{PRIX_MIN\}\s*€?\s*et \{PRIX_MAX\}\s*€?/gi, "sur devis")
+    .replace(/\{PRIX_INTERVENTION\}/g, "sur devis")
+    .replace(/\{PRIX_MIN\}/g, "sur devis")
+    .replace(/\{PRIX_MAX\}/g, "sur devis")
+}
+
 /** Remplace les placeholders ; si pas de tarif DB → « sur devis » (jamais de prix inventé). */
 export function applyPrixToDialogue(
   dialogue: DialogueQa,
-  prix: { min: number; max: number } | null,
+  prix: PrixRealisation | null,
 ): DialogueQa {
   return {
     items: dialogue.items.map((it) => ({
       role: it.role,
-      texte: prix
-        ? remplacerPlaceholdersPrix(it.texte, prix)
-        : it.texte
-            .replace(/à partir de \{PRIX_MIN\}\s*€?/gi, "sur devis")
-            .replace(/entre \{PRIX_MIN\}\s*€?\s*et \{PRIX_MAX\}\s*€?/gi, "sur devis")
-            .replace(/\{PRIX_MIN\}/g, "sur devis")
-            .replace(/\{PRIX_MAX\}/g, "sur devis"),
+      texte: prix ? remplacerPlaceholdersPrix(it.texte, prix) : stripPrixPlaceholders(it.texte),
     })),
   }
+}
+
+/** Applique les placeholders prix sur tous les textes SEO d'une réalisation. */
+export function applyPrixToSeo<T extends Record<string, unknown>>(
+  seo: T,
+  prix: PrixRealisation | null,
+): T {
+  const walk = (value: unknown): unknown => {
+    if (typeof value === "string") {
+      return prix ? remplacerPlaceholdersPrix(value, prix) : stripPrixPlaceholders(value)
+    }
+    if (Array.isArray(value)) return value.map(walk)
+    if (value && typeof value === "object") {
+      const out: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        out[k] = walk(v)
+      }
+      return out
+    }
+    return value
+  }
+  return walk(seo) as T
 }
 
 /**

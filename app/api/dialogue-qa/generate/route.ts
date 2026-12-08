@@ -3,7 +3,7 @@ import {
   applyPrixToDialogue,
   genererDialogueQa,
   normalizeDialogueQa,
-  resolvePrixPlaceholdersForType,
+  resolvePrixPourRealisation,
 } from "@/lib/generer-dialogue-qa"
 import type { RapportData, SeoData } from "@/lib/types-documents"
 
@@ -24,6 +24,8 @@ export async function POST(req: NextRequest) {
     type_intervention?: string
     seo?: SeoData
     force?: boolean
+    prix_intervention?: number | null
+    intervention_id?: string | null
   }
   try {
     body = await req.json()
@@ -51,7 +53,11 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const prix = await resolvePrixPlaceholdersForType(body.type_intervention || null)
+  const prix = await resolvePrixPourRealisation({
+    typeIntervention: body.type_intervention || null,
+    montantIntervention: body.prix_intervention ?? null,
+    interventionId: body.intervention_id || null,
+  })
   const dialogue_qa = applyPrixToDialogue(generated, prix)
   return NextResponse.json({ ok: true, dialogue_qa, reused: false })
 }
