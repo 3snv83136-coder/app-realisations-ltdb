@@ -29,10 +29,12 @@ import {
 } from "@/lib/photo-seo-name"
 import {
   applyPrixToDialogue,
+  applyPrixToSeo,
   genererDialogueQa,
   normalizeDialogueQa,
-  resolvePrixPlaceholdersForType,
+  resolvePrixPourRealisation,
 } from "@/lib/generer-dialogue-qa"
+import { anonymiserSeoPublication } from "@/lib/anonymiser-publication"
 import type { RapportData, SeoData } from "@/lib/types-documents"
 import { buildIntentSlug, ensureUniqueSlug } from "@/lib/publish-slug"
 
@@ -85,7 +87,7 @@ export async function POST(req: NextRequest) {
 
   const { data: interv, error: intErr } = await sb
     .from('interventions')
-    .select('id, reference, type_intervention, ville, code_postal, adresse_chantier, date_realisee, date_prevue, client_id, technicien_id, rapport_json, seo_json, transcription, photos_urls, photos_legendes, photos_categories, publie_slug, retour_sav')
+    .select('id, reference, type_intervention, ville, code_postal, adresse_chantier, date_realisee, date_prevue, client_id, technicien_id, rapport_json, seo_json, transcription, photos_urls, photos_legendes, photos_categories, publie_slug, prix_prevu, retour_sav')
     .eq('id', interventionId)
     .maybeSingle()
   if (intErr) return NextResponse.json({ error: intErr.message }, { status: 500 })
@@ -269,25 +271,29 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Dialogue Q&A podcast écrit : génère si absent, remplace placeholders prix depuis tarifs DB
-  let seoData: SeoData = { ...(seo as SeoData) }
+  // Dialogue Q&A + prix : montant réel de l'intervention (pas le catalogue 250 €)
+  const prix = await resolvePrixPourRealisation({
+    typeIntervention,
+    montantIntervention: typeof interv.prix_prevu === "number" ? interv.prix_prevu : null,
+    interventionId,
+  })
+  let seoData: SeoData = anonymiserSeoPublication(applyPrixToSeo({ ...(seo as SeoData) }, prix))
   if (!normalizeDialogueQa(seoData.dialogue_qa)) {
     try {
       const generated = await genererDialogueQa(interv.rapport_json as Partial<RapportData>, {
         typeIntervention,
       })
       if (generated) {
-        const prix = await resolvePrixPlaceholdersForType(typeIntervention)
         seoData = {
           ...seoData,
           dialogue_qa: applyPrixToDialogue(generated, prix),
         }
-        await sb.from("interventions").update({ seo_json: seoData }).eq("id", interventionId)
       }
     } catch (e) {
       console.error("[publish/from-intervention] dialogue_qa", e)
     }
   }
+  await sb.from("interventions").update({ seo_json: seoData }).eq("id", interventionId)
 
   const seoPrepared = prepareSeoForPublish({
     seo: seoData,

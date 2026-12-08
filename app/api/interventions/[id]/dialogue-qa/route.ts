@@ -4,7 +4,7 @@ import {
   applyPrixToDialogue,
   genererDialogueQa,
   normalizeDialogueQa,
-  resolvePrixPlaceholdersForType,
+  resolvePrixPourRealisation,
 } from "@/lib/generer-dialogue-qa"
 import { getSupabaseOrNull } from "@/lib/supabase"
 import type { DialogueQa, RapportData, SeoData } from "@/lib/types-documents"
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const { data: interv, error } = await sb
     .from("interventions")
-    .select("id, type_intervention, rapport_json, seo_json")
+    .select("id, type_intervention, rapport_json, seo_json, prix_prevu")
     .eq("id", params.id)
     .maybeSingle()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -71,7 +71,11 @@ export async function POST(req: NextRequest, { params }: Params) {
     )
   }
 
-  const prix = await resolvePrixPlaceholdersForType(interv.type_intervention as string | null)
+  const prix = await resolvePrixPourRealisation({
+    typeIntervention: interv.type_intervention as string | null,
+    montantIntervention: typeof interv.prix_prevu === "number" ? interv.prix_prevu : null,
+    interventionId: params.id,
+  })
   const dialogue_qa = applyPrixToDialogue(generated, prix)
   const seo_json: SeoData = { ...seoExisting, dialogue_qa }
 
@@ -110,13 +114,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   const { data: interv, error } = await sb
     .from("interventions")
-    .select("id, type_intervention, seo_json")
+    .select("id, type_intervention, seo_json, prix_prevu")
     .eq("id", params.id)
     .maybeSingle()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   if (!interv) return NextResponse.json({ error: "Intervention introuvable" }, { status: 404 })
 
-  const prix = await resolvePrixPlaceholdersForType(interv.type_intervention as string | null)
+  const prix = await resolvePrixPourRealisation({
+    typeIntervention: interv.type_intervention as string | null,
+    montantIntervention: typeof interv.prix_prevu === "number" ? interv.prix_prevu : null,
+    interventionId: params.id,
+  })
   const dialogue_qa: DialogueQa = applyPrixToDialogue(dialogue, prix)
   const seo_json: SeoData = {
     ...((interv.seo_json || {}) as SeoData),

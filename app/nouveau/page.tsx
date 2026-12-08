@@ -464,7 +464,13 @@ export default function NouveauPage() {
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcription, type_intervention: typeIntervention, ville, code_postal: codePostal }),
+        body: JSON.stringify({
+          transcription,
+          type_intervention: typeIntervention,
+          ville,
+          code_postal: codePostal,
+          intervention_id: interventionId || undefined,
+        }),
         signal: AbortSignal.timeout(180_000),
       })
       const data = await res.json()
@@ -833,7 +839,13 @@ export default function NouveauPage() {
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcription, type_intervention: typeIntervention, ville, code_postal: codePostal }),
+        body: JSON.stringify({
+          transcription,
+          type_intervention: typeIntervention,
+          ville,
+          code_postal: codePostal,
+          intervention_id: interventionId || undefined,
+        }),
         signal: AbortSignal.timeout(180_000),
       })
       const data = await res.json()

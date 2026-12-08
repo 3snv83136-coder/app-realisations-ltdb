@@ -6,9 +6,16 @@ import { formatTechnicienNom } from "@/lib/technicien-nom"
 import { errorMessage } from "@/lib/error-message"
 import {
   applyPrixToDialogue,
+  applyPrixToSeo,
   genererDialogueQa,
-  resolvePrixPlaceholdersForType,
+  resolvePrixPourRealisation,
 } from "@/lib/generer-dialogue-qa"
+import { ASSAINISSEMENT_ETUDE_CAS_PROMPT } from "@/lib/assainissement-lexique"
+import {
+  PRIVACY_ETUDE_CAS_PROMPT,
+  anonymiserSeoPublication,
+  anonymiserTextePublication,
+} from "@/lib/anonymiser-publication"
 import type { RapportAttestationAnomalie, RapportData, SeoData } from "@/lib/types-documents"
 import { buildIntentSlug } from "@/lib/publish-slug"
 import { getTelPrincipal } from "@/lib/parametres"
@@ -92,10 +99,18 @@ export async function POST(req: NextRequest) {
     technicien_annees,
     technicien_titre,
     attestation_anomalie: attestationAnomalieRaw,
+    prix_intervention: prixInterventionRaw,
+    intervention_id: interventionIdRaw,
     retour_sav: retourSavRaw,
     date_intervention: dateInterventionRaw,
   } = await req.json()
   const attestationAnomalie = attestationAnomalieRaw === true
+  const montantIntervention = typeof prixInterventionRaw === 'number'
+    ? prixInterventionRaw
+    : (typeof prixInterventionRaw === 'string' && prixInterventionRaw.trim()
+      ? Number(prixInterventionRaw)
+      : null)
+  const interventionId = typeof interventionIdRaw === 'string' ? interventionIdRaw.trim() : ''
   const retourSav = retourSavRaw === true
   if (!['full', 'rapport', 'seo'].includes(mode)) {
     return NextResponse.json({ error: 'Mode invalide' }, { status: 400 })
@@ -112,6 +127,19 @@ export async function POST(req: NextRequest) {
   if (!llmIsConfigured()) {
     return NextResponse.json({ error: llmConfigError() }, { status: 500 })
   }
+
+  const prixRealisation = await resolvePrixPourRealisation({
+    typeIntervention: type_intervention,
+    montantIntervention,
+    interventionId: interventionId || null,
+  })
+  const prixExact = prixRealisation?.intervention
+    ?? (prixRealisation && prixRealisation.min === prixRealisation.max ? prixRealisation.min : null)
+  const prixPromptBlock = prixExact
+    ? `MONTANT RÉEL DE CETTE INTERVENTION : ${Math.round(prixExact)} € TTC.
+Dans le contenu, le dialogue implicite et la FAQ, cite CE montant exact via le placeholder littéral {PRIX_INTERVENTION} (ex. « intervention facturée {PRIX_INTERVENTION} € TTC »).
+INTERDIT d'écrire 250 € ou toute autre fourchette catalogue à la place de ce montant.`
+    : `Prix : si tu parles de budget, utilise {PRIX_INTERVENTION} (ou {PRIX_MIN}/{PRIX_MAX}). N'invente JAMAIS 250 € ni un autre montant inventé.`
 
   const model = getAiModel("pro")
   const villeSlug = slugify(ville)
@@ -264,11 +292,18 @@ Règles de ton :
 - Utilise "on" (et "nous" parfois). Jamais "notre entreprise s'est déplacée", plutôt "on est arrivés sur place".
 - Phrases courtes, rythmées, orales mais pas relâchées. Pas d'argot, pas de "tu".
 - Raconte CE chantier précis comme une histoire : le contexte, ce qu'on a trouvé, ce qu'on a fait, ce qu'on a conseillé.
-- Vocabulaire technique présent mais expliqué ("on a passé la caméra — l'inspection vidéo — pour voir à l'intérieur de la canalisation").
+- Vocabulaire technique DENSE et précis, toujours expliqué en une demi-phrase ("on a poussé la caméra — tête Ø 23 mm sur flexible J Ø 7 mm — pour lire l'intérieur du PVC Ø 100").
 - Pas de superlatifs commerciaux vides ("intervention ultra-rapide", "professionnels reconnus", "qualité premium"). Bannis-les.
 - Pas d'urgence agressive type "APPELEZ MAINTENANT 24H/24 !!". La crédibilité fait le travail.
-- Si la dictée nomme un repère local (rue, quartier), reprends-le — ça ancre la page.
-- Reste factuel : si la dictée ne dit pas combien de temps ça a pris, ne l'invente pas.
+- Si la dictée nomme une rue ou un quartier, reprends UNIQUEMENT le nom de voie (sans numéro) ou le quartier — jamais l'adresse complète ni un nom de famille.
+- Reste factuel sur la durée / les mesures : si la dictée ne les donne pas, ne les invente pas.
+- Cite le montant réel de l'intervention avec {PRIX_INTERVENTION} (jamais 250 inventé).
+
+${PRIVACY_ETUDE_CAS_PROMPT}
+
+${ASSAINISSEMENT_ETUDE_CAS_PROMPT}
+
+${prixPromptBlock}
 
 Exemples d'ouvertures correctes :
 - "Appel en fin de matinée : un client de ${ville} a son évier qui ne s'évacue plus depuis la veille."
@@ -278,9 +313,10 @@ Exemples d'ouvertures correctes :
 ⚠️ UNICITÉ SEO
 La page doit être unique même si ville+service reviennent. Pour ça : ANCRE sur les détails concrets de la dictée (type de bâtiment, nature exacte du problème, méthode, résultat). ÉVITE les intros génériques interchangeables. VARIE la structure d'une page à l'autre (commence parfois par le contexte, parfois par le problème, parfois par la méthode).
 
-CONTEXTE — DICTÉE DU TECHNICIEN (source de vérité, reformule pro mais sans inventer d'actions) :
+CONTEXTE — DICTÉE DU TECHNICIEN (source de vérité, reformule pro mais sans inventer d'actions ;
+noms de famille et n° de rue déjà retirés pour la publication) :
 """
-${transcription}
+${anonymiserTextePublication(transcription)}
 """
 
 Intervention : ${type_intervention} à ${ville} (${cp})
@@ -315,9 +351,11 @@ Avant d'écrire, mets-toi à la place du client AVANT qu'il appelle : quelles qu
 - Les questions partent UNIQUEMENT des symptômes, causes et actions présents dans la dictée : n'invente aucun problème rencontré.
 - La FAQ reste en fin de page pour les questions annexes, sans répéter les intentions déjà traitées en h2.
 
-⛔ NE PAS INVENTER D'ACTIONS TECHNIQUES absentes de la dictée.
-- Interdit d'écrire qu'on a utilisé furet, hydrocurage, caméra, etc. si la dictée ne le dit pas.
-- Tu peux contextualiser avec du savoir métier général, mais sans affirmer que le technicien a fait X si ce n'est pas dans la dictée.
+⛔ ACTIONS VS LEXIQUE
+- N'affirme PAS qu'un outil a été utilisé sur CE chantier si la dictée l'exclut ou ne le mentionne pas du tout ET que ce n'est pas le matériel standard implicite du type d'intervention.
+- Pour un débouchage / curage : tu peux décrire le geste métier (flexible HP double tresse, buse rotative / pénétrante, accès regard maçonné ou PVC) comme pratique habituelle, sans inventer une pression en bars non dictée.
+- Pour une inspection : caméra de poussée, flexible J Ø 7 mm, tête Ø 23 mm, localisation sonde — à nommer dès que la caméra entre dans le récit.
+- Diamètres (Ø 100, Ø 125, Ø 160, DN…) et matériaux (PVC, fonte, grès) : utilise-les dès que la dictée ou le type de réseau le permet.
 
 RÈGLES SEO + GEO (rigoureuses, mais invisibles au lecteur)
 
@@ -353,14 +391,14 @@ Les 4 champs "meta_title", "titre_h1", "meta_description" et "resume_rich_snippe
 
 - Résumé "resume_rich_snippet" : 2 à 3 phrases, 200-320 caractères. C'EST LE PASSAGE QUI SERA CITÉ comme extrait riche par les moteurs IA.
   Doit répondre seul, sans le reste de la page, à : QUI a fait QUOI, OÙ, COMMENT, avec quel RÉSULTAT.
-  Inclure si la dictée le permet : 1 mesure (durée, pression, longueur, niveau d'étage), 1 lieu précis, 1 nom de méthode technique exact.
+  Inclure si la dictée le permet : 1 mesure (durée, pression, longueur, niveau d'étage), 1 repère de lieu public (ville ou nom de rue sans numéro), 1 nom de méthode technique exact.
   Ton de bulletin local, pas de promo, pas de "nous", style "rapport bref" à la 3ᵉ personne ou "on" sobre.
   ✅ "Intervention sur une colonne d'eaux usées d'un immeuble collectif à ${ville}. Hydrocurage haute pression à 200 bars puis inspection vidéo du réseau ; le bouchon de lingettes situé au niveau du 3ᵉ étage a été retiré et l'évacuation rétablie en moins de deux heures."
 - Contenu HTML : 700-1100 mots, h2/h3 (4-6 h2 minimum), paragraphes courts (2-4 phrases), strong sur mots-clés locaux utilisés NATURELLEMENT dans la phrase, listes <ul> quand c'est pertinent (étapes, symptômes, causes).
 - Intertitres orientés récit ou bénéfice lecteur, pas sloganesques. Ex : "Ce qu'on a trouvé sur place", "Pourquoi la canalisation s'était rebouchée", "Comment éviter que ça recommence".
 - Conteneurs HTML à utiliser : <section class=\\"content-block\\">, <div class=\\"info-box\\"> (pour un point-clé ou conseil), <div class=\\"checklist-box\\"> (pour une liste d'étapes).
 - MAILLAGE INTERNE : ≥ 3 liens vers les SERVICES + ≥ 2 liens vers la page ville (${cityUrl}) + 1 lien vers la page Var. Les liens doivent apparaître naturellement dans une phrase, pas collés en fin de paragraphe comme une liste SEO.
-- Prix : placeholders {PRIX_MIN}/{PRIX_MAX} uniquement si un tarif est mentionné par le technicien.
+- Prix : TOUJOURS le montant réel via {PRIX_INTERVENTION} (jamais 250 inventé). Placeholders {PRIX_MIN}/{PRIX_MAX} seulement pour une fourchette catalogue secondaire.
 - FAQ : 6 questions que de VRAIS clients se posent à ${ville} (longue traîne). Réponses courtes, honnêtes, sans langue de bois. Pas de "contactez-nous vite !" en fin de réponse.
 - 8-12 mots-clés longue traîne, vrais termes de recherche humains.
 - GEO / citabilité IA : phrases courtes, vérifiables, ancrage local précis, style factuel.
@@ -675,12 +713,16 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
       typeIntervention: type_intervention,
     })
     if (dialogue) {
-      const prix = await resolvePrixPlaceholdersForType(type_intervention)
-      seo.dialogue_qa = applyPrixToDialogue(dialogue, prix)
+      seo.dialogue_qa = applyPrixToDialogue(dialogue, prixRealisation)
     }
   } catch (e) {
     console.error("[generate] dialogue_qa", e)
   }
+
+  // Remplace {PRIX_*} partout dans le SEO (contenu, FAQ, meta…)
+  seo = applyPrixToSeo(seo, prixRealisation)
+  // Filet de sécurité RGPD : pas de nom de famille ni d'adresse exacte en public
+  seo = anonymiserSeoPublication(seo)
 
   return NextResponse.json({ rapport, seo, ...(seoWarning ? { warning: seoWarning } : {}) })
 }
