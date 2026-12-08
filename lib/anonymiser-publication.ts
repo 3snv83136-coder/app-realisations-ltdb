@@ -37,15 +37,15 @@ export function anonymiserTextePublication(texte: string): string {
     "",
   )
 
-  // Civilité + prénom/nom → « un client »
+  // Civilité + prénom/nom → « un client » (sans \p{L} : target TS trop bas sur Vercel)
   out = out.replace(
-    /\b(?:M(?:onsieur|\.)|Mme|Madame|Mlle|Mademoiselle)\s+[A-ZÀ-Ÿ][\p{L}'’-]+(?:\s+[A-ZÀ-Ÿ][\p{L}'’-]+)?\b/gu,
+    /\b(?:M(?:onsieur|\.)|Mme|Madame|Mlle|Mademoiselle)\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]+(?:\s+[A-ZÀ-Ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]+)?\b/g,
     "un client",
   )
 
   // « chez ROSSIER », « client MARTIN » (patronyme en majuscules)
   out = out.replace(
-    /\b(?:chez|client(?:e)?|propri[eé]taire|syndic)\s+(?!LTDB|PVC|PEHD|SPANC|SCCV|SARL|SAS|SCI)(\p{Lu}{3,}(?:\s+\p{Lu}{3,})?)\b/gu,
+    /\b(?:chez|client(?:e)?|propri[eé]taire|syndic)\s+(?!LTDB|PVC|PEHD|SPANC|SCCV|SARL|SAS|SCI)([A-ZÀ-Ÿ]{3,}(?:\s+[A-ZÀ-Ÿ]{3,})?)\b/g,
     "un client",
   )
 
