@@ -5,6 +5,7 @@ import { safeFilename } from "@/lib/filename"
 import { getLtdbSignatureUrl, fetchAccordSignatureForRapport } from "@/lib/rapport-signatures"
 import { RealisationDocument, type RapportData } from "./RealisationPDF"
 import { errorMessage } from "@/lib/error-message"
+import { buildDonneurOrdrePdf, donneurOrdreFromIntervention } from "@/lib/donneur-ordre"
 
 export interface HistoriqueIntervention {
   id: string
@@ -22,6 +23,12 @@ export interface HistoriqueIntervention {
   client_code_postal: string | null
   client_ville: string | null
   technicien_nom: string | null
+  /** Retour SAV : rapport intitulé « Rapport retour SAV ». */
+  retour_sav?: boolean | null
+  /** Syndic / prestataire : rapport version technique. */
+  donneur_ordre_type?: string | null
+  reference_ordre?: string | null
+  client_final_nom?: string | null
 }
 
 async function buildPdfBlob(i: HistoriqueIntervention): Promise<{ blob: Blob; filename: string } | null> {
@@ -55,10 +62,17 @@ async function buildPdfBlob(i: HistoriqueIntervention): Promise<{ blob: Blob; fi
     signatureLtdbUrl: ltdbSig,
     signatureClientUrl: accordSig.url,
     signatureClientDate: accordSig.date,
+    retourSav: !!i.retour_sav,
+    donneurOrdre: buildDonneurOrdrePdf(donneurOrdreFromIntervention(i), {
+      nom: i.client_nom,
+      adresse: i.client_adresse,
+      code_postal: i.client_code_postal,
+      ville: i.client_ville,
+    }),
   })
 
   const blob = await pdfElementToBlob(element)
-  return { blob, filename: safeFilename('rapport', i.reference || ville || i.id) }
+  return { blob, filename: safeFilename(i.retour_sav ? 'rapport-retour-sav' : 'rapport', i.reference || ville || i.id) }
 }
 
 export default function InterventionRapportDownloadButton({

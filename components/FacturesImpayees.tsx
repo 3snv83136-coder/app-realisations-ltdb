@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/error-message'
 import { pdfDocumentToBase64 } from '@/lib/pdfToBase64'
 import { ltdbFactureEmetteur } from '@/lib/emetteur'
 import { FactureDocument, type FactureData } from '@/components/FacturePDF'
+import FactureSmsRelanceButton from '@/components/FactureSmsRelanceButton'
 
 type FactureImpayee = {
   id: string
@@ -217,7 +218,14 @@ export default function FacturesImpayees() {
                   <span className="font-mono font-bold text-[#0e2a52]">{facture.numero || '—'}</span>
                   <span className="text-slate-500"> · {fmtDateFR(facture.date_emission)}</span>
                 </span>
-                <span className="font-semibold tabular-nums">{fmtEUR(facture.montant_ttc)}</span>
+                <span className="flex items-center gap-2">
+                  <span className="font-semibold tabular-nums">{fmtEUR(facture.montant_ttc)}</span>
+                  <FactureSmsRelanceButton
+                    documentId={facture.id}
+                    numero={facture.numero}
+                    clientNom={choisi.nom}
+                  />
+                </span>
               </li>
             ))}
           </ul>

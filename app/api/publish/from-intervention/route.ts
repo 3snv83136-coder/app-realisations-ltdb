@@ -1,3 +1,4 @@
+import { getTelPrincipal } from "@/lib/parametres"
 import { NextRequest, NextResponse } from "next/server"
 import { formatDjangoPublishError } from "@/lib/django-publish-error"
 import { resolvePhotoCategory } from "@/lib/photo-categories"
@@ -35,9 +36,26 @@ import {
 } from "@/lib/generer-dialogue-qa"
 import { anonymiserSeoPublication } from "@/lib/anonymiser-publication"
 import type { RapportData, SeoData } from "@/lib/types-documents"
+import { buildIntentSlug, ensureUniqueSlug } from "@/lib/publish-slug"
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 90
+
+/**
+ * Visuels fixes publiés pour un retour SAV sans photo (fichiers de /public).
+ * Format 4:3, texte centré dans une zone sûre : le site recadre les cartes
+ * Avant / Après (object-fit: cover) sans couper le texte. Deux visuels
+ * distincts pour que « Avant » et « Après » ne montrent pas la même image.
+ */
+const SAV_VISUALS = [
+  { path: '/retour-sav-avant.jpg', categorie: 'avant', legende: 'Retour SAV — demande du client' },
+  { path: '/retour-sav-apres.jpg', categorie: 'apres', legende: 'Retour SAV — contrôle sous garantie' },
+] as const
+
+function appBaseUrl(req: NextRequest): string {
+  const configured = process.env.APP_BASE_URL || process.env.NEXTAUTH_URL || ''
+  return (configured || req.nextUrl.origin).replace(/\/+$/, '')
+}
 
 /**
  * Publication directe d'une intervention déjà saisie (avec rapport_json,
@@ -69,7 +87,7 @@ export async function POST(req: NextRequest) {
 
   const { data: interv, error: intErr } = await sb
     .from('interventions')
-    .select('id, reference, type_intervention, ville, code_postal, adresse_chantier, date_realisee, date_prevue, client_id, technicien_id, rapport_json, seo_json, transcription, photos_urls, photos_legendes, photos_categories, publie_slug, prix_prevu')
+    .select('id, reference, type_intervention, ville, code_postal, adresse_chantier, date_realisee, date_prevue, client_id, technicien_id, rapport_json, seo_json, transcription, photos_urls, photos_legendes, photos_categories, publie_slug, prix_prevu, retour_sav')
     .eq('id', interventionId)
     .maybeSingle()
   if (intErr) return NextResponse.json({ error: intErr.message }, { status: 500 })
@@ -83,7 +101,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Le bloc SEO n\'est pas généré pour cette intervention.' }, { status: 400 })
   }
   const photosUrls: string[] = Array.isArray(interv.photos_urls) ? interv.photos_urls : []
-  if (photosUrls.length === 0) {
+  // Retour SAV : photos facultatives → visuel fixe « Retour SAV — sous garantie ».
+  const retourSav = interv.retour_sav === true
+  const useSavVisual = retourSav && photosUrls.length === 0
+  if (photosUrls.length === 0 && !useSavVisual) {
     return NextResponse.json({ error: 'Aucune photo — au moins une est requise pour publier.' }, { status: 400 })
   }
 
@@ -211,18 +232,44 @@ export async function POST(req: NextRequest) {
     }),
   )
   const validPhotos = photoBlobs.filter((p): p is NonNullable<typeof p> => p !== null)
+  if (useSavVisual) {
+    for (const visual of SAV_VISUALS) {
+      const visualUrl = `${appBaseUrl(req)}${visual.path}`
+      try {
+        const r = await fetch(visualUrl)
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        validPhotos.push({
+          blob: await r.blob(),
+          filename: `retour-sav-${visual.categorie}-${nomBase}.jpg`,
+          legende: `${visual.legende} — ${typeIntervention} à ${ville}`,
+          categorie: visual.categorie,
+          url: visualUrl,
+        })
+      } catch (e) {
+        return NextResponse.json({
+          error: `Visuel Retour SAV indisponible (${e instanceof Error ? e.message : String(e)}).`,
+        }, { status: 502 })
+      }
+    }
+  }
   if (validPhotos.length === 0) {
     return NextResponse.json({ error: 'Aucune photo téléchargeable depuis Storage.' }, { status: 502 })
   }
 
-  // Slug : republier = slug existant ; sinon SEO ou base service-ville + suffixe ID
-  const idSuffix = interventionId.replace(/-/g, "").slice(0, 8)
-  let publishSlug = (interv.publie_slug || (typeof seo.slug === "string" ? seo.slug : "") || nomBase || "realisation").trim()
-  if (!publishSlug) publishSlug = `realisation-${idSuffix}`
-  if (!interv.publie_slug && !publishSlug.endsWith(idSuffix)) {
-    publishSlug = `${publishSlug}-${idSuffix}`
+  // Slug : republier = slug existant (ne jamais casser une URL indexée).
+  // Sinon « motif + ville » (intention de recherche), suffixe -2, -3… seulement si déjà pris.
+  let publishSlug = (interv.publie_slug as string | null)?.trim() || ''
+  if (!publishSlug) {
+    const seoMotif = typeof seo.slug_motif === 'string' ? seo.slug_motif
+      : typeof seo.intention_principale === 'string' ? seo.intention_principale
+        : ''
+    const base = buildIntentSlug({ motif: seoMotif, typeIntervention, ville, retourSav })
+    try {
+      publishSlug = await ensureUniqueSlug(sb, base, interventionId)
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+    }
   }
-  publishSlug = publishSlug.slice(0, 95)
 
   // Dialogue Q&A + prix : montant réel de l'intervention (pas le catalogue 250 €)
   const prix = await resolvePrixPourRealisation({
@@ -259,6 +306,7 @@ export async function POST(req: NextRequest) {
     technicienNom: technicienNom || null,
     technicienTitre: technicienTitre,
     technicienPhotoUrl: publishImageUrlForSite(technicienPhotoUrl),
+    telephone: await getTelPrincipal(),
     photos: validPhotos.map((p) => ({
       url: p.url,
       legende: p.legende,

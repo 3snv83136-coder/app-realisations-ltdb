@@ -3,6 +3,7 @@ import Credentials from "next-auth/providers/credentials"
 import { verifyCredentials } from "@/lib/auth-users"
 import { getSupabaseOrNull } from "@/lib/supabase"
 import { extractRequestGeo, logConnexion } from "@/lib/connexions-log"
+import { isAccesChemisageSessionActive } from "@/lib/acces-chemisage"
 
 async function lookupTechnicienIdByLogin(login: string): Promise<string | null> {
   const sb = getSupabaseOrNull()
@@ -63,6 +64,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.technicienId = user.technicienId ?? null
         token.isDemo = user.isDemo ?? false
         token.isDbTech = user.isDbTech ?? false
+        return token
+      }
+      // Lien collègue coupé ou expiré : la session est refusée et son cookie
+      // effacé partout (pages, API, /api/auth/session), pas seulement ignoré.
+      if (token.role === "chemisage") {
+        const active = await isAccesChemisageSessionActive(typeof token.name === "string" ? token.name : "")
+        if (!active) return null
       }
       return token
     },

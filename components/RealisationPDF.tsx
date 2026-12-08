@@ -5,6 +5,8 @@ import { LTDB_EMETTEUR } from "@/lib/emetteur"
 import { getClientSignatureForPdf, LTDB_SIGNATURE_PATH } from "@/lib/rapport-signatures"
 import { PdfBanner, PDF_C, PDF_BANNER_HEIGHT } from "./PdfBranding"
 import type { RapportData, RapportDevisLine, StatutTechnique } from "@/lib/types-documents"
+import { SAV_MENTION_GARANTIE } from "@/lib/retour-sav"
+import { donneurOrdreLabel, type DonneurOrdrePdf } from "@/lib/donneur-ordre"
 
 /* ============ CHARTE (alignée facture / devis) ============ */
 const C = {
@@ -206,8 +208,8 @@ const s = StyleSheet.create({
   /* Photos */
   photosWrap: { marginTop: 6 },
   photosIntro: { color: C.text, fontSize: 9.5, marginBottom: 10 },
-  photosGrid: {
-    flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -6,
+  photosRow: {
+    flexDirection: 'row', marginHorizontal: -6, flexShrink: 0,
   },
   photoCell: {
     width: '50%', paddingHorizontal: 6, marginBottom: 12,
@@ -216,7 +218,7 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: C.border,
     padding: 6, backgroundColor: C.white,
   },
-  photoImg: { width: '100%', height: 130, objectFit: 'cover' },
+  photoImg: { width: '100%', height: 130, objectFit: 'cover', flexShrink: 0 },
   photoCap: {
     marginTop: 6, color: C.text, fontSize: 8,
     textAlign: 'center', paddingHorizontal: 2,
@@ -407,6 +409,50 @@ const s = StyleSheet.create({
   totauxLblTtc: { color: '#c8d4e8', fontSize: 10, fontFamily: 'Helvetica-Bold' },
   totauxVTtc: { color: C.white, fontSize: 11, fontFamily: 'Helvetica-Bold' },
 
+  /* ===== Version technique (syndic / prestataire) ===== */
+  partiesRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
+  partyCard: { width: '49%', borderWidth: 1.2, borderRadius: 8, overflow: 'hidden' },
+  partyHead: { paddingVertical: 5, paddingHorizontal: 10 },
+  partyHeadTxt: {
+    color: C.white, fontFamily: 'Helvetica-Bold', fontSize: 8,
+    textTransform: 'uppercase', letterSpacing: 0.8,
+  },
+  partyBody: { paddingVertical: 8, paddingHorizontal: 10 },
+  partyName: { color: C.navy, fontFamily: 'Helvetica-Bold', fontSize: 11.5, marginBottom: 3 },
+  partyLine: { color: C.text, fontSize: 9.5, lineHeight: 1.45 },
+  lieuAdresse: { color: C.navy, fontFamily: 'Helvetica-Bold', fontSize: 12.5, lineHeight: 1.3 },
+  metaStrip: {
+    flexDirection: 'row', borderWidth: 1, borderColor: C.border, borderRadius: 8, marginBottom: 12,
+  },
+  metaCell: { flex: 1, paddingVertical: 5, paddingHorizontal: 8, borderRightWidth: 0.75, borderRightColor: C.lineSoft },
+  metaCellLast: { borderRightWidth: 0 },
+  metaCellK: { color: C.muted, fontSize: 7, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 2 },
+  metaCellV: { color: C.text, fontSize: 8.3, fontFamily: 'Helvetica-Bold' },
+
+  syntheseTitle: {
+    color: C.navy, fontFamily: 'Helvetica-Bold', fontSize: 10.5,
+    textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 6,
+  },
+  colorBox: { borderWidth: 1, borderRadius: 8, marginBottom: 8, overflow: 'hidden' },
+  colorBoxHead: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    paddingVertical: 5, paddingHorizontal: 10,
+  },
+  colorBoxHeadTxt: {
+    color: C.white, fontFamily: 'Helvetica-Bold', fontSize: 8.5,
+    textTransform: 'uppercase', letterSpacing: 0.8,
+  },
+  colorBoxCount: { color: C.white, fontFamily: 'Helvetica-Bold', fontSize: 8.5 },
+  colorBoxBody: { paddingVertical: 7, paddingHorizontal: 10 },
+  colorItem: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 3 },
+  colorBullet: { width: 5, height: 5, borderRadius: 1, marginTop: 4.5, marginRight: 7 },
+  colorItemTxt: { flex: 1, color: C.text, fontSize: 9.5, lineHeight: 1.45 },
+  colorItemStrong: { fontFamily: 'Helvetica-Bold' },
+  colorItemBadge: {
+    fontSize: 7, fontFamily: 'Helvetica-Bold', color: C.white,
+    paddingVertical: 1.5, paddingHorizontal: 5, borderRadius: 3, marginLeft: 6, marginTop: 1,
+  },
+  colorEmpty: { color: C.muted, fontSize: 9, fontStyle: 'italic' },
 })
 
 /* ============ TYPES ============ */
@@ -433,6 +479,114 @@ export interface PDFProps {
   /** Signature client (accord validé) */
   signatureClientUrl?: string | null
   signatureClientDate?: string | null
+  /** Retour SAV (au titre de la garantie) : titre et mention dédiés, pas de facture. */
+  retourSav?: boolean
+  /** Syndic / prestataire de service : version technique (parties + synthèse en encadrés couleur). */
+  donneurOrdre?: DonneurOrdrePdf | null
+}
+
+/* ============ ENCADRÉS COULEUR (prestation / anomalies / consignes / restrictions) ============ */
+const BOX_THEMES = {
+  prestation: { main: '#1d4ed8', soft: '#eef4fc', border: '#b9cce8' },
+  anomalies: { main: '#d35400', soft: '#fdf0e3', border: '#f1c9a0' },
+  consignes: { main: '#0f7a3b', soft: '#e8f3ec', border: '#a3c9b3' },
+  restrictions: { main: '#6d28d9', soft: '#f3effd', border: '#cdbdf3' },
+} as const
+
+type BoxItem = { text: string; strong?: string; badge?: { label: string; color: string } }
+
+const ColorBox = ({
+  theme, title, items, empty,
+}: {
+  theme: keyof typeof BOX_THEMES
+  title: string
+  items: BoxItem[]
+  empty: string
+}) => {
+  const t = BOX_THEMES[theme]
+  return (
+    <View style={[s.colorBox, { borderColor: t.border }]} wrap={false}>
+      <View style={[s.colorBoxHead, { backgroundColor: t.main }]}>
+        <Text style={s.colorBoxHeadTxt}>{title}</Text>
+        {items.length > 0 ? <Text style={s.colorBoxCount}>{items.length}</Text> : null}
+      </View>
+      <View style={[s.colorBoxBody, { backgroundColor: t.soft }]}>
+        {items.length === 0 ? (
+          <Text style={s.colorEmpty}>{empty}</Text>
+        ) : (
+          items.map((it, i) => (
+            <View key={i} style={s.colorItem}>
+              <View style={[s.colorBullet, { backgroundColor: t.main }]} />
+              <Text style={s.colorItemTxt}>
+                {it.strong ? <Text style={s.colorItemStrong}>{it.strong}</Text> : null}
+                {it.strong && it.text ? ' — ' : ''}
+                {it.text}
+              </Text>
+              {it.badge ? (
+                <Text style={[s.colorItemBadge, { backgroundColor: it.badge.color }]}>{it.badge.label}</Text>
+              ) : null}
+            </View>
+          ))
+        )}
+      </View>
+    </View>
+  )
+}
+
+/** Découpe un paragraphe en phrases (repli quand le rapport n'a pas de liste). */
+function splitSentences(txt: string | undefined, max = 5): string[] {
+  return (txt || '')
+    .replace(/([.!?])\s+/g, '$1\n')
+    .split('\n')
+    .map(t => t.trim())
+    .filter(t => t.length > 3)
+    .slice(0, max)
+}
+
+function buildPrestationItems(rapport: RapportData): BoxItem[] {
+  const items: BoxItem[] = []
+  const phases = (rapport.phases || []).filter(p => p.titre || p.action)
+  if (phases.length > 0) {
+    for (const p of phases) {
+      items.push({ strong: (p.titre || '').replace(/^Phase\s*\d+\s*[:—-]\s*/i, ''), text: p.action || '' })
+    }
+  } else {
+    for (const t of splitSentences(rapport.travaux_realises)) items.push({ text: t })
+  }
+  if (rapport.resultat?.trim()) items.push({ strong: 'Résultat constaté', text: rapport.resultat.trim() })
+  return items
+}
+
+function buildAnomalieItems(rapport: RapportData): BoxItem[] {
+  const items: BoxItem[] = []
+  for (const row of rapport.analyse_table || []) {
+    if (!row.probleme?.trim() || row.statut === 'ok') continue
+    const st = statutLabel(row.statut)
+    items.push({
+      strong: row.probleme.trim(),
+      text: [row.localisation, row.description].filter(x => x && x.trim()).join(' : '),
+      badge: { label: st.text, color: st.barColor },
+    })
+  }
+  for (const d of rapport.attestation_anomalie?.desordres || []) {
+    if (d.titre?.trim()) items.push({ strong: d.titre.trim(), text: d.constat || '', badge: { label: 'URGENT', color: C.red } })
+  }
+  return items
+}
+
+function buildConsigneItems(rapport: RapportData): BoxItem[] {
+  const list = (rapport.consignes || []).filter(c => c && c.trim())
+  if (list.length > 0) return list.map(text => ({ text }))
+  const fromPrecos = (rapport.preconisations || []).flatMap(p => (p.items || []).map(it => ({
+    strong: it.k || undefined,
+    text: it.v || '',
+  }))).filter(it => it.text.trim())
+  if (fromPrecos.length > 0) return fromPrecos.slice(0, 6)
+  return splitSentences(rapport.recommandations).map(text => ({ text }))
+}
+
+function buildRestrictionItems(rapport: RapportData): BoxItem[] {
+  return (rapport.restrictions || []).filter(r => r && r.trim()).map(text => ({ text }))
 }
 
 /* ============ HELPERS ============ */
@@ -579,16 +733,22 @@ const SectionCard = ({
     accent === 'red' ? s.cardAccentRed :
     accent === 'green' ? s.cardAccentGreen :
     s.cardAccentBlue
+  const [first, ...rest] = React.Children.toArray(children)
   return (
     <View
       style={[s.sectionBlock, s.card, accentStyle]}
-      wrap={splitable ? undefined : false}
-      minPresenceAhead={splitable ? minPresenceAhead : Math.max(minPresenceAhead, 88)}
+      // Ne PAS passer wrap={undefined} : react-pdf teste `'wrap' in props`,
+      // une valeur undefined rend le bloc insécable (tout écrasé sur une page).
+      {...(splitable ? {} : { wrap: false })}
+      {...(splitable ? {} : { minPresenceAhead: Math.max(minPresenceAhead, 88) })}
     >
-      <View wrap={false} minPresenceAhead={36}>
+      {/* Titre + premier élément insécables : jamais de titre seul en bas de page
+          (le titre étant le 1er enfant du bloc, minPresenceAhead n'y suffit pas). */}
+      <View wrap={false}>
         <Text style={[s.cardTitle, { marginBottom: 8 }]}>{num} — {title}</Text>
+        {first}
       </View>
-      {children}
+      {rest}
     </View>
   )
 }
@@ -600,6 +760,8 @@ export function RealisationDocument({
   signatureLtdbUrl,
   signatureClientUrl,
   signatureClientDate,
+  retourSav = false,
+  donneurOrdre = null,
 }: PDFProps) {
   const ref = reference || rapport.reference || `LTDB-${dateIntervention.replace(/-/g, '')}`
   const hasPhotos = (photos?.length ?? 0) > 0
@@ -635,6 +797,12 @@ export function RealisationDocument({
 
   const numOf = (key: string) => String(sections.indexOf(key) + 1)
 
+  /* Synthèse en encadrés couleur */
+  const prestationItems = buildPrestationItems(rapport)
+  const anomalieItems = buildAnomalieItems(rapport)
+  const consigneItems = buildConsigneItems(rapport)
+  const restrictionItems = buildRestrictionItems(rapport)
+
   /* Critical callout (ÉLÉMENT ESSENTIEL) — shown only when avis_technique is critical */
   const showCritical =
     rapport.avis_technique &&
@@ -664,10 +832,64 @@ export function RealisationDocument({
     <Document>
       {/* ============ RAPPORT (flow sur plusieurs pages) ============ */}
       <Page size="A4" style={s.page}>
-        <Header refNum={ref} phone={phone} />
+        <Header refNum={ref} phone={phone} title={retourSav ? 'RETOUR SAV' : 'RAPPORT'} />
 
         <View style={s.content}>
-          {/* Client + métadonnées (style facture) */}
+          {donneurOrdre ? (
+            <>
+              <View style={s.partiesRow} wrap={false}>
+                <View style={[s.partyCard, { borderColor: C.navy }]}>
+                  <View style={[s.partyHead, { backgroundColor: C.navy }]}>
+                    <Text style={s.partyHeadTxt}>{donneurOrdreLabel(donneurOrdre.type)}</Text>
+                  </View>
+                  <View style={s.partyBody}>
+                    <Text style={s.partyName}>{donneurOrdre.nom || '—'}</Text>
+                    {donneurOrdre.adresseLignes.map((l, i) => (
+                      <Text key={i} style={s.partyLine}>{l}</Text>
+                    ))}
+                  </View>
+                </View>
+                <View style={[s.partyCard, { borderColor: C.red }]}>
+                  <View style={[s.partyHead, { backgroundColor: C.red }]}>
+                    <Text style={s.partyHeadTxt}>Lieu d&apos;intervention</Text>
+                  </View>
+                  <View style={[s.partyBody, { backgroundColor: C.redSoft }]}>
+                    {donneurOrdre.client_final_nom ? (
+                      <Text style={[s.partyLine, { fontFamily: 'Helvetica-Bold', marginBottom: 3 }]}>
+                        Chez {donneurOrdre.client_final_nom}
+                      </Text>
+                    ) : null}
+                    <Text style={s.lieuAdresse}>{chantierLine || '—'}</Text>
+                  </View>
+                </View>
+              </View>
+              <View style={s.metaStrip} wrap={false}>
+                <View style={[s.metaCell, { flex: 0.8 }]}>
+                  <Text style={s.metaCellK}>Date</Text>
+                  <Text style={s.metaCellV}>{fmtDateFR(dateIntervention)}</Text>
+                </View>
+                <View style={[s.metaCell, { flex: 1.45 }]}>
+                  <Text style={s.metaCellK}>Référence</Text>
+                  <Text style={s.metaCellV}>{ref}</Text>
+                </View>
+                {donneurOrdre.reference ? (
+                  <View style={s.metaCell}>
+                    <Text style={s.metaCellK}>Ordre de service</Text>
+                    <Text style={s.metaCellV}>{donneurOrdre.reference}</Text>
+                  </View>
+                ) : null}
+                <View style={[s.metaCell, { flex: 1.35 }]}>
+                  <Text style={s.metaCellK}>Intervention</Text>
+                  <Text style={s.metaCellV}>{typeIntervention || '—'}</Text>
+                </View>
+                <View style={[s.metaCell, s.metaCellLast]}>
+                  <Text style={s.metaCellK}>Technicien</Text>
+                  <Text style={s.metaCellV}>{technicienNom || '—'}</Text>
+                </View>
+              </View>
+            </>
+          ) : (
+          /* Client + métadonnées (style facture) */
           <View style={s.infoRow} wrap={false}>
             <View style={s.billTo}>
               <Text style={s.sectionLabel}>Client</Text>
@@ -704,12 +926,36 @@ export function RealisationDocument({
               </View>
             </View>
           </View>
+          )}
+
+          {retourSav ? (
+            <View
+              style={[s.garantieBlock, { borderColor: C.greenBorder, backgroundColor: C.tealSoft, marginBottom: 12 }]}
+              wrap={false}
+            >
+              <Text style={[s.garantieTitle, { color: C.teal }]}>Retour SAV — intervention sous garantie</Text>
+              <Text style={s.garantieText}>{SAV_MENTION_GARANTIE}</Text>
+            </View>
+          ) : null}
 
           {rapport.objet ? (
             <Text style={s.objet}>
               <Text style={s.objetLabel}>Objet : </Text>
               {rapport.objet}
             </Text>
+          ) : null}
+
+          {/* Synthèse technique en encadrés couleur (syndic / prestataire) */}
+          {donneurOrdre ? (
+            <View style={{ marginBottom: 6 }}>
+              <View wrap={false} minPresenceAhead={120}>
+                <Text style={s.syntheseTitle}>Synthèse de l&apos;intervention</Text>
+              </View>
+              <ColorBox theme="prestation" title="Prestation réalisée" items={prestationItems} empty="Détail dans la suite du rapport." />
+              <ColorBox theme="anomalies" title="Anomalies constatées" items={anomalieItems} empty="Aucune anomalie signalée par le technicien." />
+              <ColorBox theme="consignes" title="Consignes" items={consigneItems} empty="Aucune consigne particulière." />
+              <ColorBox theme="restrictions" title="Restrictions & réserves" items={restrictionItems} empty="Aucune réserve émise." />
+            </View>
           ) : null}
 
           {/* Section — CONTEXTE */}
@@ -808,26 +1054,37 @@ export function RealisationDocument({
               splitable
               minPresenceAhead={120}
             >
-              <Text style={s.photosIntro}>
-                {/travaux|pompe|curage|assain/i.test(typeIntervention || '')
-                  ? 'Chaque photo illustre une étape du chantier. Lisez la légende sous le cliché pour comprendre ce qui a été réalisé.'
-                  : "Clichés pris lors de l'intervention, annexés au présent rapport à titre de constat :"}
-              </Text>
-              <View style={s.photosGrid}>
-                {photos!.map((p, i) => (
-                  <View key={i} style={s.photoCell} wrap={false}>
-                    <View style={s.photoCard}>
-                      {/* eslint-disable-next-line jsx-a11y/alt-text */}
-                      <Image src={p.url} style={s.photoImg} />
-                      <Text style={s.photoCap}>
-                        {p.legende
-                          ? p.legende
-                          : `Étape ${i + 1} — photo chantier`}
-                      </Text>
-                    </View>
+              {/* Une ligne de 2 photos = un bloc insécable : les lignes passent
+                  d'une page à l'autre (une grille flexWrap unique était coupée
+                  à la première page et les photos suivantes disparaissaient).
+                  L'introduction reste collée à la première ligne. */}
+              {Array.from({ length: Math.ceil(photos!.length / 2) }, (_, r) => photos!.slice(r * 2, r * 2 + 2)).map((row, r) => (
+                <View key={r} wrap={false}>
+                  {r === 0 && (
+                    <Text style={s.photosIntro}>
+                      {/travaux|pompe|curage|assain/i.test(typeIntervention || '')
+                        ? 'Chaque photo illustre une étape du chantier. Lisez la légende sous le cliché pour comprendre ce qui a été réalisé.'
+                        : "Clichés pris lors de l'intervention, annexés au présent rapport à titre de constat :"}
+                    </Text>
+                  )}
+                  <View style={s.photosRow}>
+                    {row.map((p, j) => {
+                      const i = r * 2 + j
+                      return (
+                        <View key={i} style={s.photoCell}>
+                          <View style={s.photoCard}>
+                            {/* eslint-disable-next-line jsx-a11y/alt-text */}
+                            <Image src={p.url} style={s.photoImg} />
+                            <Text style={s.photoCap}>
+                              {p.legende ? p.legende : `Étape ${i + 1} — photo chantier`}
+                            </Text>
+                          </View>
+                        </View>
+                      )
+                    })}
                   </View>
-                ))}
-              </View>
+                </View>
+              ))}
             </SectionCard>
           )}
 
@@ -863,6 +1120,14 @@ export function RealisationDocument({
               )}
             </SectionCard>
           )}
+
+          {/* Consignes / réserves dictées (rapport particulier : la version syndic les montre en synthèse) */}
+          {!donneurOrdre && (rapport.consignes?.length ?? 0) > 0 ? (
+            <ColorBox theme="consignes" title="Consignes" items={consigneItems} empty="" />
+          ) : null}
+          {!donneurOrdre && restrictionItems.length > 0 ? (
+            <ColorBox theme="restrictions" title="Restrictions & réserves" items={restrictionItems} empty="" />
+          ) : null}
 
           {/* Section — Garantie */}
           {hasGarantie && garantie && (
@@ -904,18 +1169,18 @@ export function RealisationDocument({
           {/* Section — CONCLUSION */}
           {hasConclusion && (
             <SectionCard num={numOf('conclusion')} title="Conclusion" splitable minPresenceAhead={120}>
-              {rapport.avis_technique?.diagnostic_final && (
+              {rapport.avis_technique?.diagnostic_final ? (
                 <Text style={s.cardText}>{rapport.avis_technique.diagnostic_final}</Text>
-              )}
-              {rapport.avis_technique?.recommandation_urgente && (
+              ) : null}
+              {rapport.avis_technique?.recommandation_urgente ? (
                 <Text style={[s.cardText, { marginTop: 6 }]}>{rapport.avis_technique.recommandation_urgente}</Text>
-              )}
-              {!rapport.avis_technique?.diagnostic_final && rapport.diagnostic && (
+              ) : null}
+              {!rapport.avis_technique?.diagnostic_final && rapport.diagnostic ? (
                 <Text style={s.cardText}>{rapport.diagnostic}</Text>
-              )}
-              {rapport.commentaire_technicien && (
+              ) : null}
+              {rapport.commentaire_technicien ? (
                 <Text style={[s.cardText, { marginTop: 6 }]}>{rapport.commentaire_technicien}</Text>
-              )}
+              ) : null}
             </SectionCard>
           )}
 
@@ -927,6 +1192,7 @@ export function RealisationDocument({
               signatureLtdbUrl={ltdbSigUrl}
               signatureClientUrl={signatureClientUrl}
               signatureClientDate={signatureClientDate}
+              {...(retourSav ? { clientHead: 'Client — Retour SAV validé' } : {})}
             />
           </View>
         </View>

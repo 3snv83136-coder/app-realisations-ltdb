@@ -11,6 +11,39 @@ export function getAiProvider(): AiProvider {
   return raw === "mistral" ? "mistral" : "anthropic"
 }
 
+export const DEFAULT_ANTHROPIC_PRO_MODEL = "claude-sonnet-5-5"
+export const DEFAULT_ANTHROPIC_FLASH_MODEL = "claude-haiku-5-5"
+
+/** Modèles Claude retirés par Anthropic (renvoient 404) : générations 3.x et 4.x. */
+const RETIRED_ANTHROPIC_MODEL = /^claude-(?:3|instant|2|[a-z]+-[34](?:[-.]|$))/
+
+/**
+ * Renvoie le modèle Anthropic configuré, sauf s'il est retiré :
+ * dans ce cas on retombe sur le modèle par défaut pour éviter un 404.
+ */
+export function resolveAnthropicModel(configured: string | undefined, fallback: string): string {
+  const value = configured?.trim()
+  if (!value) return fallback
+  if (RETIRED_ANTHROPIC_MODEL.test(value)) {
+    console.warn(`[llm] Modèle "${value}" retiré, utilisation de "${fallback}". Mettez à jour la variable d'environnement.`)
+    return fallback
+  }
+  return value
+}
+
+/**
+ * Les modèles Claude 5.x réfléchissent par défaut (adaptive thinking) et cette
+ * réflexion est décomptée de max_tokens. On ajoute une marge pour que le
+ * budget demandé reste disponible pour la réponse visible (JSON, texte).
+ */
+export const ANTHROPIC_THINKING_HEADROOM = 8000
+/** Au-delà (~21 333), le SDK exige le streaming pour un appel non streamé. */
+const ANTHROPIC_NON_STREAMING_MAX_TOKENS = 21000
+
+export function anthropicMaxTokens(visibleTokens: number): number {
+  return Math.min(visibleTokens + ANTHROPIC_THINKING_HEADROOM, ANTHROPIC_NON_STREAMING_MAX_TOKENS)
+}
+
 export function getAiModel(tier: AiModelTier = "pro", provider: AiProvider = getAiProvider()): string {
   if (provider === "mistral") {
     if (tier === "flash") {
@@ -19,9 +52,12 @@ export function getAiModel(tier: AiModelTier = "pro", provider: AiProvider = get
     return process.env.AI_REPORT_MODEL || "mistral-large-latest"
   }
   if (tier === "flash") {
-    return process.env.AI_FLASH_MODEL || "claude-haiku-4-5-20251001"
+    return resolveAnthropicModel(process.env.AI_FLASH_MODEL, DEFAULT_ANTHROPIC_FLASH_MODEL)
   }
-  return process.env.ANTHROPIC_MODEL || process.env.AI_REPORT_MODEL || "claude-sonnet-4-5"
+  return resolveAnthropicModel(
+    process.env.ANTHROPIC_MODEL || process.env.AI_REPORT_MODEL,
+    DEFAULT_ANTHROPIC_PRO_MODEL,
+  )
 }
 
 function providerConfigured(provider: AiProvider): boolean {
@@ -146,14 +182,25 @@ async function anthropicChat(prompt: string, opts: LlmChatOptions): Promise<stri
 
   const msg = await client.messages.create({
     model,
-    max_tokens: opts.maxTokens ?? 8000,
+    max_tokens: anthropicMaxTokens(opts.maxTokens ?? 8000),
+    // Tâches de rédaction/extraction simples : réflexion courte = plus rapide et moins cher.
+    output_config: { effort: "low" },
     messages: [{ role: "user", content }],
   })
 
-  return (msg.content as { type: string; text?: string }[])
+  const text = (msg.content as { type: string; text?: string }[])
     .filter(block => block.type === "text")
     .map(block => block.text || "")
     .join("")
+
+  if (msg.stop_reason === "refusal") {
+    throw new Error("L'IA a refusé de répondre à cette demande")
+  }
+  if (msg.stop_reason === "max_tokens") {
+    console.warn(`[llm] Réponse tronquée (max_tokens) sur ${model}, ${text.length} caractères reçus`)
+    if (!text.trim()) throw new Error("Réponse IA vide (limite de tokens atteinte)")
+  }
+  return text
 }
 
 function chatForProvider(provider: AiProvider, prompt: string, opts: LlmChatOptions): Promise<string> {

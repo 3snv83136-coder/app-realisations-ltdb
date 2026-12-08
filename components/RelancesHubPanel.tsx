@@ -223,7 +223,7 @@ function ClientCard({
       <ul className="divide-y divide-slate-100">
         {group.items.map(item => (
           <RelanceRow
-            key={`${item.kind}-${item.id}`}
+            key={`${item.kind}-${item.sourceType}-${item.registrySourceType || ''}-${item.id}`}
             item={item}
             busy={busyKey === JSON.stringify({ scope: 'item', kind: item.kind, id: item.id })}
             disabled={!!busyKey}

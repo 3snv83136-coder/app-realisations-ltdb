@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
+import { FIN_PHOTOS_STEP, terrainStepOrder, type TerrainMode } from '@/lib/terrain-mode'
 
 export const TERRAIN_STEPS = [
   { key: 0, label: 'Photo avant', icon: '📷' },
@@ -23,6 +24,8 @@ type DisplayStep =
 
 interface TerrainStepperProps {
   current: number
+  /** Ordre des étapes : « sur_place » (défaut) ou « fin » (photos juste avant l'envoi). */
+  mode?: TerrainMode | null
   onStepClick?: (step: number) => void
   /** Masquer certaines étapes (ex. « Réseaux » pour les techniciens). */
   hiddenSteps?: number[]
@@ -43,6 +46,7 @@ interface TerrainStepperProps {
 
 export default function TerrainStepper({
   current,
+  mode = null,
   onStepClick,
   hiddenSteps = [],
   showAttestationStep = false,
@@ -53,10 +57,13 @@ export default function TerrainStepper({
 }: TerrainStepperProps) {
   const insertBeforeKey = attestationPlacement === 'before-facture' ? 5 : 6
 
+  const byKey = new Map<number, { key: number; label: string; icon: string }>(TERRAIN_STEPS.map(s => [s.key, s]))
+  const order = terrainStepOrder(mode)
   const steps: DisplayStep[] = []
-  for (const s of TERRAIN_STEPS) {
-    if (hiddenSteps.includes(s.key)) continue
-    if (showAttestationStep && s.key === insertBeforeKey) {
+  for (const key of order) {
+    const s = byKey.get(key)
+    if (!s || hiddenSteps.includes(key)) continue
+    if (showAttestationStep && key === insertBeforeKey) {
       steps.push({
         kind: 'attestation',
         key: 'attestation',
@@ -64,8 +71,14 @@ export default function TerrainStepper({
         icon: '📜',
       })
     }
-    steps.push({ kind: 'db', key: s.key, label: s.label, icon: s.icon })
+    // En mode « fin », l'étape 2 regroupe toutes les photos (avant + après).
+    const label = mode === 'fin' && key === FIN_PHOTOS_STEP ? 'Photos' : s.label
+    steps.push({ kind: 'db', key, label, icon: s.icon })
   }
+
+  /** Position d'une étape dans l'ordre affiché (au-delà de la dernière = terminé). */
+  const pos = (k: number) => (k > 9 ? order.length : order.indexOf(k))
+  const cur = pos(current)
 
   const activeRef = useRef<HTMLButtonElement>(null)
 
@@ -91,20 +104,17 @@ export default function TerrainStepper({
           if (s.kind === 'attestation') {
             done = attestationResolved && !attestationActive
             active = attestationActive
-            if (!attestationActive && current > gateStep) done = true
+            if (!attestationActive && cur > pos(gateStep)) done = true
             if (!attestationActive && current === gateStep && attestationResolved) done = true
-          } else if (s.key < gateStep) {
-            done = current > s.key
-            active = current === s.key
           } else if (s.key === gateStep) {
             // Facture (ou Signature) : active seulement si attestation résolue
-            done = current > gateStep
+            done = cur > pos(gateStep)
             active =
               current === gateStep
               && !attestationActive
               && (!showAttestationStep || attestationResolved)
           } else {
-            done = current > s.key
+            done = cur > pos(s.key)
             active = current === s.key
           }
 

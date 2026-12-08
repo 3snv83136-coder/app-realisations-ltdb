@@ -88,6 +88,7 @@ function DevisPageContent() {
   const [devis, setDevis] = useState<DevisData | null>(null)
 
   const [clientEmail, setClientEmail] = useState('')
+  const [clientSiret, setClientSiret] = useState('')
   const [emailSent, setEmailSent] = useState(false)
   const [prefillLoading, setPrefillLoading] = useState(!!interventionId || !!editDocumentId)
   const [loadedInterventionId, setLoadedInterventionId] = useState<string | null>(interventionId)
@@ -186,6 +187,7 @@ function DevisPageContent() {
 
         setClientNom(doc?.client_nom || client?.nom || '')
         setClientEmail(doc?.envoye_email || doc?.client_email || client?.email || '')
+        setClientSiret(doc?.payload?.client_siret || '')
         setClientAdresse(doc?.client_adresse || client?.adresse || '')
         setClientCP(doc?.client_code_postal || client?.code_postal || itv?.code_postal || '')
         setClientVille(doc?.client_ville || client?.ville || itv?.ville || '')
@@ -420,6 +422,7 @@ function DevisPageContent() {
       client_adresse: clientAdresse,
       client_code_postal: clientCP,
       client_ville: clientVille,
+      client_siret: clientSiret,
       adresse_chantier: adresseChantier,
       tva_taux: devis.tva_taux ?? 10,
     })
@@ -488,6 +491,7 @@ function DevisPageContent() {
         [clientCP, clientVille].filter(Boolean).join(' '),
       ].filter(Boolean),
       adresseChantier: adresseChantier || undefined,
+      siret: clientSiret.trim() || undefined,
     }
     const missingClient: string[] = []
     if (!clientNom.trim()) missingClient.push('nom')
@@ -547,7 +551,7 @@ function DevisPageContent() {
                 label={isEditingExisting ? '💾 Mettre à jour le devis' : undefined}
                 allowResave
                 body={() => ({
-                  devis: { ...devis, adresse_chantier: adresseChantier },
+                  devis: { ...devis, adresse_chantier: adresseChantier, client_siret: clientSiret.trim() || undefined },
                   clientNom,
                   clientEmail,
                   clientAdresse,
@@ -587,7 +591,7 @@ function DevisPageContent() {
           )}
 
           <DevisEnvoiPanel
-            devis={devis}
+            devis={{ ...devis, client_siret: clientSiret.trim() || undefined }}
             clientEmail={clientEmail}
             onClientEmailChange={setClientEmail}
             clientNom={clientNom}
@@ -620,11 +624,13 @@ function DevisPageContent() {
                       if (c.code_postal) setClientCP(c.code_postal)
                       if (c.ville) setClientVille(c.ville)
                       if (c.email) setClientEmail(c.email)
+                      setClientSiret(c.siret || '')
                     }}
                     placeholder="M. Dupont / SAS Martin…"
                   />
                 </div>
               </label>
+              <Field label="SIRET client (optionnel)" value={clientSiret} onChange={setClientSiret} placeholder="14 chiffres (client pro)" />
               <Field label="Adresse client" value={clientAdresse} onChange={setClientAdresse} />
               <Field label="Code postal" value={clientCP} onChange={setClientCP} />
               <label className="block text-sm">
@@ -1115,11 +1121,13 @@ function DevisPageContent() {
                     if (c.code_postal) setClientCP(c.code_postal)
                     if (c.ville) setClientVille(c.ville)
                     if (c.email) setClientEmail(c.email)
+                    setClientSiret(c.siret || '')
                   }}
                   placeholder="M. Dupont / SAS Martin…"
                 />
               </div>
             </label>
+            <Field label="SIRET client (optionnel)" value={clientSiret} onChange={setClientSiret} placeholder="14 chiffres (client pro)" />
             <Field label="Adresse" value={clientAdresse} onChange={setClientAdresse} />
             <Field label="Code postal" value={clientCP} onChange={setClientCP} />
             <label className="block text-sm">

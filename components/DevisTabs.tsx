@@ -1,7 +1,7 @@
 'use client'
 import Link from "next/link"
 
-export type DevisTabKey = 'nouveau' | 'travaux' | 'liste'
+export type DevisTabKey = 'nouveau' | 'travaux' | 'chemisage' | 'liste'
 
 export default function DevisTabs({ current }: { current: DevisTabKey }) {
   const tabCls = (active: boolean) =>
@@ -17,6 +17,9 @@ export default function DevisTabs({ current }: { current: DevisTabKey }) {
         </Link>
         <Link href="/devis/travaux" className={tabCls(current === 'travaux')}>
           🏗 Travaux assainissement
+        </Link>
+        <Link href="/devis/chemisage" className={tabCls(current === 'chemisage')}>
+          🧪 Devis Chemisage
         </Link>
         <Link href="/devis/tous" className={tabCls(current === 'liste')}>
           📚 Tous les devis

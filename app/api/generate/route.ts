@@ -17,6 +17,9 @@ import {
   anonymiserTextePublication,
 } from "@/lib/anonymiser-publication"
 import type { RapportAttestationAnomalie, RapportData, SeoData } from "@/lib/types-documents"
+import { buildIntentSlug } from "@/lib/publish-slug"
+import { getTelPrincipal } from "@/lib/parametres"
+import { telToE164 } from "@/lib/telephone"
 
 /**
  * Sorties LLM avant normalisation : la forme est celle attendue, mais rien
@@ -66,6 +69,18 @@ function normalizeAttestationAnomalie(raw: unknown): RapportAttestationAnomalie 
   }
 }
 
+/** Liste de phrases propre : chaînes non vides, dédoublonnées, 8 max. */
+function cleanStringList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  for (const v of raw) {
+    if (typeof v !== 'string') continue
+    const t = v.trim()
+    if (t && !/^sinon tableau vide$/i.test(t) && !out.includes(t)) out.push(t)
+  }
+  return out.slice(0, 8)
+}
+
 function slugify(s: string) {
   return s.toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -86,6 +101,8 @@ export async function POST(req: NextRequest) {
     attestation_anomalie: attestationAnomalieRaw,
     prix_intervention: prixInterventionRaw,
     intervention_id: interventionIdRaw,
+    retour_sav: retourSavRaw,
+    date_intervention: dateInterventionRaw,
   } = await req.json()
   const attestationAnomalie = attestationAnomalieRaw === true
   const montantIntervention = typeof prixInterventionRaw === 'number'
@@ -94,6 +111,7 @@ export async function POST(req: NextRequest) {
       ? Number(prixInterventionRaw)
       : null)
   const interventionId = typeof interventionIdRaw === 'string' ? interventionIdRaw.trim() : ''
+  const retourSav = retourSavRaw === true
   if (!['full', 'rapport', 'seo'].includes(mode)) {
     return NextResponse.json({ error: 'Mode invalide' }, { status: 400 })
   }
@@ -127,23 +145,33 @@ INTERDIT d'écrire 250 € ou toute autre fourchette catalogue à la place de ce
   const villeSlug = slugify(ville)
   const cp = code_postal || '83000'
   const cityUrl = `${SITE}/${villeSlug}-${cp}`
-  const typeSlug = slugify(type_intervention)
   const today = new Date()
-  const dateSlug = String(today.getDate()).padStart(2, '0') + String(today.getMonth() + 1).padStart(2, '0') + today.getFullYear()
+  // Date réelle de l'intervention (le rapport peut être rédigé plus tard) ; repli : aujourd'hui.
+  const dateIntervention = typeof dateInterventionRaw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(dateInterventionRaw)
+    ? new Date(`${dateInterventionRaw.slice(0, 10)}T12:00:00`)
+    : today
   // Numérotation séquentielle basée sur l'heure (évite collisions même jour)
   // Inclut HHMMSS pour éviter les collisions sur la table interventions (ref unique).
   const seq = String(today.getHours()).padStart(2, '0') + String(today.getMinutes()).padStart(2, '0') + String(today.getSeconds()).padStart(2, '0')
-  // Slug inclut l'heure → unique même si 2 interventions/jour sur même ville/type
-  const realisationSlug = `${typeSlug}-${villeSlug}-${dateSlug}-${seq}`
   const reference = `LTDB-${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}-${seq}`
 
   // === APPEL 1 — RAPPORT TECHNIQUE COMPLET (pour PDF détaillé) ===
   const rapportPrompt = `Tu es un rédacteur expert de rapports d'intervention de plomberie/assainissement professionnels (style bureau d'études, rapport d'expertise BTP). À partir d'une dictée vocale d'un technicien, tu produis un document détaillé et exhaustif destiné à un client professionnel (syndic, bailleur, gestionnaire de copropriété).
 
 Dictée technicien: "${transcription}"
-Type d'intervention: ${type_intervention}
+Type d'intervention: ${type_intervention}${retourSav ? `
+Contexte : RETOUR SAV. Le technicien revient chez un client déjà dépanné, dans le cadre de la garantie de l'entreprise, sans facturation.
+- L'objet du rapport commence par « Retour SAV — ».
+- Présente ce passage comme un suivi / contrôle au titre de la garantie, de façon factuelle.
+- Ne qualifie pas la première intervention de ratée ou défectueuse, sauf si la dictée le dit explicitement.
+- Pas de section devis ni de chiffrage.` : ''}
 Ville: ${ville} (${cp})
-Date: ${today.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
+Date de l'intervention: ${dateIntervention.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
+
+🚫 LE LECTEUR EST LE CLIENT — RIEN SUR LA FABRICATION DU RAPPORT 🚫
+- N'écris JAMAIS les mots « dictée », « dicté », « enregistrement », « transcription », « le technicien n'a pas précisé » ni aucune formule équivalente.
+- Ne signale JAMAIS une information manquante (« ne précise pas », « non précisé », « aucune cause n'a été précisée », « le mandant n'est pas indiqué »…) : si une information manque, n'en parle simplement pas.
+- Si tu cites une date, utilise uniquement la date de l'intervention ci-dessus.
 
 ⛔ RÈGLES DE FIDÉLITÉ — ZÉRO INVENTION ⛔
 - INTERDIT d'ajouter un outil, une technique, un matériel ou une action non prononcés par le technicien.
@@ -158,6 +186,8 @@ Date: ${today.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year:
 - Si un champ ne peut pas être rempli → "" ou [].
 - "devis": null sauf si le technicien mentionne explicitement des prix/montants.
 - "avis_technique": null sauf si le technicien exprime une préoccupation ou un diagnostic critique.
+- "consignes" : consignes concrètes données ou à transmettre (usage, sécurité, entretien, ce que l'occupant doit faire ou éviter), UNIQUEMENT si dictées. Une phrase courte et impérative par consigne. Sinon [].
+- "restrictions" : réserves et limites de l'intervention (zone non accessible, partie non inspectée, travaux non réalisés, condition ou accord en attente, responsabilité hors périmètre), UNIQUEMENT si dictées. Une phrase courte par réserve. Sinon [].
 ${attestationAnomalie ? `
 📌 ATTESTATION D'ANOMALIE — CASE COCHÉE
 Le rapport classique de débouchage reste complet (objet, diagnostic, travaux, phases).
@@ -194,7 +224,7 @@ Le PDF sera lu par un client non technicien. Priorité : ULTRA LISIBLE.
 Réponds UNIQUEMENT avec ce JSON (sans markdown, sans backticks) :
 {
   "objet": "objet complet et explicite du rapport (ex: 'Débouchage d'une colonne d'eaux usées et diagnostic réseau — Immeuble collectif')",
-  "contexte": "paragraphe de 3-5 phrases qui plante le décor : qui a mandaté, quel type de site, quelle problématique initiale signalée, date et objectif de l'intervention",
+  "contexte": "paragraphe de 3-5 phrases qui plante le décor : qui a mandaté, quel type de site, quelle problématique initiale signalée, date et objectif de l'intervention — uniquement les éléments connus, sans jamais évoquer ceux qui manquent",
   "localisation": {
     "zone": "description détaillée de la zone d'intervention (3-4 phrases) : nature du lieu, niveau, configuration, point d'accès utilisé",
     "configuration": "description technique du réseau / installation (3-4 phrases) : âge apparent, matériaux, état général, particularités d'accès, absence ou présence de points de visite"
@@ -207,6 +237,8 @@ Réponds UNIQUEMENT avec ce JSON (sans markdown, sans backticks) :
   "resultat": "résultat final effectivement constaté et explicitement dicté par le technicien, en 1-2 phrases : état après intervention et contrôle réalisé ; vide si absent. Ne pas confondre avec une recommandation ou annoncer une réussite supposée",
   "recommandations": "préconisations préventives détaillées en 3-5 phrases — si le technicien n'en a pas donné, laisse vide",
   "commentaire_technicien": "note interne courte — 1 phrase",
+  "consignes": ["consigne dictée, phrase courte impérative", "sinon tableau vide"],
+  "restrictions": ["réserve ou limite d'intervention dictée", "sinon tableau vide"],
   "phases": [
     {
       "titre": "Phase N : Titre explicite",
@@ -288,7 +320,15 @@ ${anonymiserTextePublication(transcription)}
 """
 
 Intervention : ${type_intervention} à ${ville} (${cp})
-Référence unique : ${reference}${techContext}
+Référence unique : ${reference}${techContext}${retourSav ? `
+
+🔁 RETOUR SAV — ANGLE ÉDITORIAL OBLIGATOIRE
+Cette page raconte un RETOUR EN SAV : le technicien est revenu chez un client déjà dépanné, au titre de la garantie, sans facturation.
+- Objectif : rendre crédible et concret le service après-vente et la garantie de l'entreprise (suivi, retour sur place, contrôle).
+- "titre_h1" et "meta_title" contiennent « retour SAV » ou « garantie » + la ville.
+- Une section h2 explique le suivi après intervention et ce que couvre le retour sous garantie, sans inventer de durée de garantie ni de conditions non dictées.
+- Ton factuel et rassurant. Ne dénigre pas la première intervention ; n'invente pas de cause de retour absente de la dictée.
+- Pas de prix ni de placeholders {PRIX_MIN}/{PRIX_MAX} sur cette page.` : ''}
 
 SERVICES DU SITE (pour maillage interne) :
 ${SERVICES.map(s => `- ${s.label} → ${SITE}/${s.slug}`).join('\n')}
@@ -297,7 +337,19 @@ PAGE VILLE DE DESTINATION (OBLIGATOIRE) :
 - Page locale "${ville}" → ${cityUrl}
 - Page Var → ${SITE}/debouchage-var
 
-URL FINALE : ${SITE}/nos-realisations/${realisationSlug}
+URL FINALE : ${SITE}/nos-realisations/<slug construit à partir de "slug_motif" + ville>
+
+🔎 INTENTIONS DE RECHERCHE — STRUCTURE OBLIGATOIRE DE LA PAGE
+Avant d'écrire, mets-toi à la place du client AVANT qu'il appelle : quelles questions a-t-il tapées sur Google
+à cause des SYMPTÔMES décrits dans la dictée ? La page doit répondre à ces questions, l'intervention servant de preuve concrète.
+- "intention_principale" : LA requête n° 1 du client, formulée comme il la taperait (ex. « WC bouché qui déborde quand on tire la chasse »).
+  Elle oriente "titre_h1", "meta_title" et "meta_description".
+- "intentions_recherche" : 3 à 5 questions secondaires réelles (symptôme, cause, urgence, prévention, coût sans chiffre…).
+- "slug_motif" : 2 à 5 mots-clés du problème, SANS la ville, sans mots vides (ex. « wc bouché déborde », « canalisation racines »).
+- Dans "contenu_principal" : chaque question de "intentions_recherche" devient un <h2> formulé en question,
+  suivi IMMÉDIATEMENT d'une réponse directe de 1-2 phrases (réponse d'abord), puis du détail tiré de l'intervention.
+- Les questions partent UNIQUEMENT des symptômes, causes et actions présents dans la dictée : n'invente aucun problème rencontré.
+- La FAQ reste en fin de page pour les questions annexes, sans répéter les intentions déjà traitées en h2.
 
 ⛔ ACTIONS VS LEXIQUE
 - N'affirme PAS qu'un outil a été utilisé sur CE chantier si la dictée l'exclut ou ne le mentionne pas du tout ET que ce n'est pas le matériel standard implicite du type d'intervention.
@@ -370,6 +422,9 @@ IMPORTANT : respecte EXACTEMENT cet ordre de clés. "contenu_principal" est
 volumineux et vient en DERNIER — les champs courts (faq, related_services)
 sont placés avant pour ne jamais être perdus si la réponse est longue.
 {
+  "intention_principale": "requête n° 1 du client, telle qu'il la taperait",
+  "intentions_recherche": ["question secondaire 1 ?", "question secondaire 2 ?", "question secondaire 3 ?"],
+  "slug_motif": "2 à 5 mots-clés du problème sans la ville",
   "meta_title": "titre SERP court, distinct du H1 — ville + angle technique",
   "titre_h1": "titre unique et spécifique — ne pas copier d'autres pages",
   "meta_description": "description unique avec angle distinctif",
@@ -397,7 +452,7 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
     {"label":"...","url":"${SITE}/debouchage/..."},
     {"label":"...","url":"${SITE}/debouchage/..."}
   ],
-  "contenu_principal": "<section class=\\"content-block\\"><h2>Contexte de l'intervention</h2><p>...</p></section><section class=\\"content-block\\"><h2>Diagnostic technique</h2><p>...<a href=\\"${SITE}/debouchage/...\\">lien</a>...</p><div class=\\"info-box\\"><strong>Point clé :</strong> ...</div></section><section class=\\"content-block\\"><h2>Travaux réalisés</h2><h3>Étape 1 — ...</h3><p>...</p><div class=\\"checklist-box\\"><ul><li>...</li></ul></div></section><section class=\\"content-block\\"><h2>Recommandations</h2><p>...</p></section>"
+  "contenu_principal": "<section class=\\"content-block\\"><h2>Question d'intention 1 ?</h2><p>Réponse directe…</p><p>Ce qu'on a constaté…</p></section><section class=\\"content-block\\"><h2>Contexte de l'intervention</h2><p>...</p></section><section class=\\"content-block\\"><h2>Diagnostic technique</h2><p>...<a href=\\"${SITE}/debouchage/...\\">lien</a>...</p><div class=\\"info-box\\"><strong>Point clé :</strong> ...</div></section><section class=\\"content-block\\"><h2>Travaux réalisés</h2><h3>Étape 1 — ...</h3><p>...</p><div class=\\"checklist-box\\"><ul><li>...</li></ul></div></section><section class=\\"content-block\\"><h2>Recommandations</h2><p>...</p></section>"
 }`
 
   // ===== Exécution parallèle =====
@@ -478,6 +533,8 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
       }))
     : []
   rapport.materiel_utilise = Array.isArray(rapport.materiel_utilise) ? rapport.materiel_utilise : []
+  rapport.consignes = cleanStringList(rapport.consignes)
+  rapport.restrictions = cleanStringList(rapport.restrictions)
   rapport.attestation_anomalie = attestationAnomalie
     ? normalizeAttestationAnomalie(rapport.attestation_anomalie)
     : null
@@ -523,13 +580,28 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
     transcription,
   }) as AiSeo
 
-  // Slug + référence déterministes côté serveur
-  seo.slug = realisationSlug
+  // Intentions de recherche (structure de la page) + slug « motif + ville ».
+  seo.intention_principale = typeof seo.intention_principale === 'string' ? seo.intention_principale.trim() : ''
+  seo.intentions_recherche = Array.isArray(seo.intentions_recherche)
+    ? (seo.intentions_recherche as unknown[])
+        .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+        .map((q) => q.trim())
+        .slice(0, 5)
+    : []
+  seo.slug_motif = typeof seo.slug_motif === 'string' ? seo.slug_motif.trim() : ''
+  // Slug indicatif (l'unicité est garantie à la publication) + référence côté serveur
+  seo.slug = buildIntentSlug({
+    motif: seo.slug_motif || seo.intention_principale,
+    typeIntervention: type_intervention,
+    ville,
+    retourSav,
+  })
   rapport.reference = mode === 'seo' ? (rapport.reference || reference) : reference
   seo.resume_rich_snippet = seo.resume_rich_snippet || seo.meta_description || ''
 
-  const pageUrl = `${SITE}/nos-realisations/${realisationSlug}`
+  const pageUrl = `${SITE}/nos-realisations/${seo.slug}`
   const datePublished = today.toISOString()
+  const telephoneE164 = telToE164(await getTelPrincipal())
 
   seo.jsonld = {
     "@context": "https://schema.org",
@@ -539,7 +611,7 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
         "@id": `${SITE}/#business`,
         "name": "Les Techniciens du Débouchage",
         "image": `${SITE}/images/logo.png`,
-        "telephone": "+33783636835",
+        "telephone": telephoneE164,
         "url": SITE,
         "priceRange": "€€",
         "address": {

@@ -1,4 +1,5 @@
 'use client'
+import { fetchTelPrincipal } from "@/lib/telephone"
 import { useState, useEffect, useRef } from "react"
 import { useSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
@@ -635,6 +636,7 @@ export default function NouveauPage() {
       technicienPhotoUrl,
       // Pas de data:image dans SEO/content — les fichiers multipart suffisent.
       photos: [],
+      telephone: await fetchTelPrincipal(),
     })
     const { content: contentWithContainers, seo: seoForPublish } = buildPublishContentHtml({
       seo: seoPrepared,

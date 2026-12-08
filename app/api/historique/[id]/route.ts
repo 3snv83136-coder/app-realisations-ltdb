@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getSupabaseOrNull, type DocumentStatut } from "@/lib/supabase"
 import { cascadeDeleteDocument } from "@/lib/cascadeDelete"
 import { annulerRelancesFacture, marquerFacturePayee } from "@/lib/facture-relance"
+import { arreterFactureSms } from "@/lib/facture-sms-relance"
 
 export const dynamic = 'force-dynamic'
 
@@ -198,6 +199,7 @@ export async function PATCH(
   } else if (update.statut === 'annule') {
     try {
       await annulerRelancesFacture(id)
+      await arreterFactureSms(id)
     } catch (e) {
       console.error('[historique PATCH] annuler relances facture', e)
     }

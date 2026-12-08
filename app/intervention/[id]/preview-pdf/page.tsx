@@ -6,6 +6,7 @@ import React from "react"
 import { proxyImageUrl } from "@/lib/proxyImageUrl"
 import { getLtdbSignatureUrl, fetchAccordSignatureForRapport } from "@/lib/rapport-signatures"
 import type { RapportData, FacturePayload } from "@/lib/types-documents"
+import { buildDonneurOrdrePdf, donneurOrdreFromIntervention } from "@/lib/donneur-ordre"
 
 const TerrainPdfViewer = dynamic(
   () => import('@/components/terrain/TerrainPdfViewer'),
@@ -24,16 +25,20 @@ type Intervention = {
   rapport_json: RapportData | null
   photos_urls: string[] | null
   photos_legendes: string[] | null
+  client_final_nom?: string | null
+  donneur_ordre_type?: string | null
+  reference_ordre?: string | null
 }
 
 type FactureDoc = { payload: FacturePayload | null }
 
 type PersonneRef = { nom?: string | null }
+type ClientRef = PersonneRef & { adresse?: string | null; code_postal?: string | null; ville?: string | null }
 
 export default function PreviewPdfPage({ params }: { params: { id: string } }) {
   const [type, setType] = useState<'rapport' | 'facture'>('rapport')
   const [interv, setInterv] = useState<Intervention | null>(null)
-  const [client, setClient] = useState<PersonneRef | null>(null)
+  const [client, setClient] = useState<ClientRef | null>(null)
   const [technicien, setTechnicien] = useState<PersonneRef | null>(null)
   const [facture, setFacture] = useState<FactureDoc | null>(null)
   const [doc, setDoc] = useState<React.ReactElement | null>(null)
@@ -100,6 +105,7 @@ export default function PreviewPdfPage({ params }: { params: { id: string } }) {
               signatureLtdbUrl: getLtdbSignatureUrl(),
               signatureClientUrl: accordSig.url,
               signatureClientDate: accordSig.date,
+              donneurOrdre: buildDonneurOrdrePdf(donneurOrdreFromIntervention(interv), client || {}),
             }),
           )
           setError('')
@@ -114,19 +120,28 @@ export default function PreviewPdfPage({ params }: { params: { id: string } }) {
             import('@/lib/emetteur'),
           ])
           if (cancelled) return
-          const clientAdresseLignes: string[] = []
-          if (interv.adresse_chantier) clientAdresseLignes.push(interv.adresse_chantier)
+          const donneurOrdre = donneurOrdreFromIntervention(interv)
+          const chantierLignes: string[] = []
+          if (interv.adresse_chantier) chantierLignes.push(interv.adresse_chantier)
           if (interv.code_postal || interv.ville) {
-            clientAdresseLignes.push([interv.code_postal, interv.ville].filter(Boolean).join(' '))
+            chantierLignes.push([interv.code_postal, interv.ville].filter(Boolean).join(' '))
           }
+          // Syndic / prestataire : facturé à l'adresse du donneur d'ordre, pas du chantier.
+          const donneurLignes = [
+            client?.adresse || '',
+            [client?.code_postal, client?.ville].filter(Boolean).join(' '),
+          ].filter(Boolean)
+          const clientAdresseLignes = donneurOrdre && donneurLignes.length > 0 ? donneurLignes : chantierLignes
           setDoc(
             React.createElement(FactureDocument, {
               emetteur: ltdbFactureEmetteur(interv.agence || undefined),
               client: {
                 nom: client?.nom || 'Client',
+                nomFinal: interv.client_final_nom || undefined,
                 adresseLignes: clientAdresseLignes.length > 0 ? clientAdresseLignes : ['—'],
+                ...(donneurOrdre ? { adresseChantier: chantierLignes.join(', ') } : {}),
               },
-              facture: facture.payload,
+              facture: donneurOrdre ? { ...facture.payload, donneur_ordre: donneurOrdre } : facture.payload,
             }),
           )
           setError('')

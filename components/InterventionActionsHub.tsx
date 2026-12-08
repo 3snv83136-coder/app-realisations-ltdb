@@ -139,7 +139,7 @@ export default function InterventionActionsHub({
     : ''
 
   return (
-    <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+    <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3 sm:space-y-4">
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="font-bold text-base">🚀 Diffusion &amp; envoi</h3>
         <div className="flex flex-wrap gap-1.5 text-[10px]">
@@ -149,7 +149,7 @@ export default function InterventionActionsHub({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3">
         <ActionTile
           icon="📧"
           title="Envoyer rapport + facture"
@@ -187,6 +187,17 @@ export default function InterventionActionsHub({
           {...(publieSlug
             ? { href: `${publicBaseUrl}/${publieSlug}`, externalHref: true }
             : { onClick: gotoPublish })}
+        />
+
+        <ActionTile
+          icon="📘"
+          title="Générer une étude de cas"
+          desc={hasRapport
+            ? 'Page structurée + JSON-LD Article, en brouillon ou publiée'
+            : 'Disponible une fois le rapport généré'}
+          accent="violet"
+          disabled={!hasRapport}
+          href={`/intervention/${interventionId}/etude-de-cas`}
         />
 
         <ActionTile
@@ -316,18 +327,18 @@ type ActionTileProps = {
 
 function ActionTile({ icon, title, desc, accent, disabled, badge, onClick, href, externalHref }: ActionTileProps) {
   const a = ACCENT[accent]
-  const cls = `relative w-full text-left rounded-xl p-4 border transition-colors ${a.bg} ${a.border} ${disabled ? 'opacity-60 cursor-not-allowed' : a.hover + ' cursor-pointer'}`
+  const cls = `relative w-full text-left rounded-xl p-3 sm:p-4 border transition-colors ${a.bg} ${a.border} ${disabled ? 'opacity-60 cursor-not-allowed' : a.hover + ' cursor-pointer'}`
 
   const inner = (
     <>
       <div className="flex items-baseline gap-2">
-        <span className="text-2xl">{icon}</span>
+        <span className="text-xl sm:text-2xl">{icon}</span>
         <span className={`font-bold text-sm ${a.text}`}>{title}</span>
         {badge && (
           <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-500 font-semibold">{badge}</span>
         )}
       </div>
-      <div className="text-xs text-slate-600 mt-1">{desc}</div>
+      <div className="hidden sm:block text-xs text-slate-600 mt-1">{desc}</div>
     </>
   )
 

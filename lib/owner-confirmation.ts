@@ -11,7 +11,7 @@ import { getOwnerNotifyEmails, getTelPrincipal } from "@/lib/parametres"
 export async function sendOwnerConfirmation(opts: {
   resend: Resend
   fromEmail: string
-  type: 'rapport_facture' | 'facture' | 'rapport'
+  type: 'rapport_facture' | 'facture' | 'rapport' | 'rapport_sav'
   clientNom?: string | null
   clientEmail?: string | null
   destinataireReel?: string
@@ -35,7 +35,9 @@ export async function sendOwnerConfirmation(opts: {
       ? (opts.attestationJointe ? 'Rapport + facture + attestation' : 'Rapport + facture')
       : opts.type === 'rapport'
         ? 'Rapport'
-        : 'Facture'
+        : opts.type === 'rapport_sav'
+          ? 'Rapport retour SAV'
+          : 'Facture'
     const ttc = typeof opts.totalTTC === 'number'
       ? `${opts.totalTTC.toFixed(2).replace('.', ',')} €`
       : ''

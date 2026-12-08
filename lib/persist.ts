@@ -238,6 +238,8 @@ export async function persistRapport(p: PersistRapportInput): Promise<PersistRap
       rapport_json: p.rapport,
       seo_json: p.seo || null,
       statut: 'terminee',
+      // Rapport modifié : l'ancien PDF n'est plus valable, il sera régénéré à l'envoi.
+      pdf_rapport_url: null,
     }
     if (p.transcription != null) update.transcription = p.transcription
     if (p.typeIntervention) update.type_intervention = p.typeIntervention

@@ -2,6 +2,11 @@ import { auth } from "@/lib/auth"
 import { homePathForRole, isTechApiAllowed, isTechPageAllowed } from "@/lib/auth-routes"
 import { isDemoAccessActive } from "@/lib/demo-access"
 import { isCompteTechActive } from "@/lib/comptes-tech"
+import {
+  CHEMISAGE_HOME,
+  isChemisageApiAllowed,
+  isChemisagePageAllowed,
+} from "@/lib/acces-chemisage"
 import { NextResponse } from "next/server"
 
 const INTERVENTION_FICHE = /^\/intervention\/([^/]+)$/
@@ -28,7 +33,30 @@ const PUBLIC_PREFIXES = [
   "/api/facture/stop-reminders",
   "/api/cron/",
   "/avis-pj", // SMS avis Pages Jaunes (redirection publique)
+  "/acces/", // lien d'accès collègue (le jeton est vérifié à la connexion)
 ]
+
+/** Cookies de session Auth.js (v5 et anciens noms next-auth, http et https). */
+const SESSION_COOKIES = [
+  "authjs.session-token",
+  "__Secure-authjs.session-token",
+  "next-auth.session-token",
+  "__Secure-next-auth.session-token",
+]
+
+/**
+ * Déconnexion forcée (accès révoqué) : efface la session et renvoie
+ * directement sur /login avec le message, sans la page de confirmation
+ * « Signout » en anglais d'Auth.js.
+ */
+function forcedLogout(origin: string): NextResponse {
+  const res = NextResponse.redirect(new URL("/login?revoked=1", origin))
+  for (const name of SESSION_COOKIES) {
+    res.cookies.set(name, "", { path: "/", maxAge: 0, secure: name.startsWith("__Secure-") })
+    for (let i = 0; i < 5; i++) res.cookies.set(`${name}.${i}`, "", { path: "/", maxAge: 0, secure: name.startsWith("__Secure-") })
+  }
+  return res
+}
 
 export default auth(async (req) => {
   const { pathname } = req.nextUrl
@@ -55,6 +83,8 @@ export default auth(async (req) => {
     }
     const loginUrl = new URL("/login", req.nextUrl.origin)
     loginUrl.searchParams.set("callbackUrl", pathname + req.nextUrl.search)
+    // Cookie de session présent mais refusé : accès coupé ou session expirée
+    if (SESSION_COOKIES.some(n => req.cookies.has(n))) loginUrl.searchParams.set("revoked", "1")
     return NextResponse.redirect(loginUrl)
   }
 
@@ -66,9 +96,7 @@ export default auth(async (req) => {
       if (pathname.startsWith("/api/")) {
         return NextResponse.json({ error: "Accès révoqué", revoked: true }, { status: 401 })
       }
-      const signOutUrl = new URL("/api/auth/signout", req.nextUrl.origin)
-      signOutUrl.searchParams.set("callbackUrl", "/login?revoked=1")
-      return NextResponse.redirect(signOutUrl)
+      return forcedLogout(req.nextUrl.origin)
     }
   }
 
@@ -80,9 +108,7 @@ export default auth(async (req) => {
       if (pathname.startsWith("/api/")) {
         return NextResponse.json({ error: "Compte désactivé", revoked: true }, { status: 401 })
       }
-      const signOutUrl = new URL("/api/auth/signout", req.nextUrl.origin)
-      signOutUrl.searchParams.set("callbackUrl", "/login?revoked=1")
-      return NextResponse.redirect(signOutUrl)
+      return forcedLogout(req.nextUrl.origin)
     }
   }
 
@@ -108,6 +134,19 @@ export default auth(async (req) => {
       return NextResponse.json({ error: "Accès refusé" }, { status: 403 })
     }
     return NextResponse.redirect(new URL("/", req.nextUrl.origin))
+  }
+
+  // Collègue chemisage : uniquement l'onglet Devis Chemisage. La révocation
+  // est vérifiée dans le callback jwt (lib/auth.ts) : un lien coupé n'a plus de session.
+  if (role === "chemisage") {
+    if (pathname.startsWith("/api/")) {
+      if (!isChemisageApiAllowed(pathname)) {
+        return NextResponse.json({ error: "Accès refusé" }, { status: 403 })
+      }
+    } else if (!isChemisagePageAllowed(pathname)) {
+      return NextResponse.redirect(new URL(CHEMISAGE_HOME, req.nextUrl.origin))
+    }
+    return NextResponse.next()
   }
 
   if (role === "tech") {
@@ -137,7 +176,10 @@ export const config = {
   // celles dont un segment dynamique contient un point (ex. /api/x/1.2) qui
   // échappaient à l'ancien matcher "tout sauf les chemins avec un point".
   matcher: [
-    "/api/:path*",
+    // Sauf /api/auth : le wrapper auth() ré-émet le cookie de session courant
+    // sur chaque réponse, ce qui écrasait la nouvelle session posée par la
+    // connexion (lien collègue) et empêchait la déconnexion.
+    "/api/:path((?!auth/).*)",
     "/((?!api|_next/static|_next/image|favicon.ico|.*\\.).*)",
   ],
 }
