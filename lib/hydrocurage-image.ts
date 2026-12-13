@@ -38,9 +38,33 @@ export function statutHydro(r: HydroResultat): Statut {
   return { label: 'Configuration OK', couleur: '#1f8a4c', fond: '#e3f5e9', ton: 'ok' }
 }
 
-function libelleFlexible(mm: number): string {
-  const f = FLEXIBLES.find(x => Math.abs(x.mm - mm) < 0.001)
-  return f ? `${f.label} (Ø ${fmt(mm, 1)} mm)` : `Ø ${fmt(mm, 1)} mm`
+const CHEMIN_FLEXIBLE = 'M290 530 C 400 460, 520 600, 640 530 C 700 495, 750 530, 800 530'
+const TEINTES = ['#1d1d1f', '#5b5b60', '#2d5f7c', '#8a5a2b', '#3f7d4f', '#5a4a7c']
+
+/** Libellé du flexible : « 1/2″ (Ø 12,7 mm) · 50 m » ou « 30 m 1/2″ + 25 m 1/4″ ». */
+function texteFlexible(r: HydroResultat): string {
+  if (r.troncons.length === 1) {
+    const t = r.troncons[0]
+    const nominal = FLEXIBLES.some(x => Math.abs(x.mm - t.diametre) < 0.001)
+    return `Flexible ${t.label}${nominal ? ` (Ø ${fmt(t.diametre, 1)} mm)` : ''} · ${fmt(t.longueur, 0)} m`
+  }
+  return `${r.troncons.map(t => `${fmt(t.longueur, 0)} m ${t.label}`).join(' + ')} = ${fmt(r.longueurTotale, 0)} m`
+}
+
+/** Flexible dessiné par tronçons : longueur proportionnelle, épaisseur selon le Ø. */
+function dessinFlexible(r: HydroResultat): string {
+  if (r.troncons.length === 1) {
+    return `<path d="${CHEMIN_FLEXIBLE}" stroke="url(#hose)" stroke-width="16" fill="none" stroke-linecap="round"/>`
+  }
+  const total = r.longueurTotale || 1
+  let debut = 0
+  return r.troncons.map((t, k) => {
+    const part = (r.longueurTotale ? t.longueur / total : 1 / r.troncons.length) * 100
+    const ep = Math.max(7, Math.min(26, 6 + t.diametre * 0.9))
+    const seg = `<path d="${CHEMIN_FLEXIBLE}" pathLength="100" stroke="${TEINTES[k % TEINTES.length]}" stroke-width="${ep.toFixed(1)}" fill="none" stroke-dasharray="${part.toFixed(3)} 200" stroke-dashoffset="${(-debut).toFixed(3)}"/>`
+    debut += part
+    return seg
+  }).join('\n  ')
 }
 
 function tuile(x: number, y: number, w: number, h: number, titre: string, valeur: string, unite: string, couleur: string): string {
@@ -66,8 +90,13 @@ export function construireSvgRecap(i: HydroInput, r: HydroResultat, date = new D
 
   const alertes = r.alertes.filter(a => a.niveau !== 'info').slice(0, 3)
   const lignesAlertes = (alertes.length ? alertes : [{ niveau: 'info' as const, texte: 'Aucune alerte : pressions et pertes dans les limites saisies.' }])
-    .flatMap(a => wrap(a.texte, 40).map((t, k) => ({ t, k, niveau: a.niveau })))
-    .slice(0, 6)
+    // Danger d'abord, la pression admissible non renseignée en dernier ; alertes entières uniquement
+    .map((a, n) => ({ a, n, rang: (a.niveau === 'danger' ? 0 : 1) * 10 + (a.texte.includes('non renseignée') ? 5 : 0) }))
+    .sort((x, y) => x.rang - y.rang || x.n - y.n)
+    .reduce<{ t: string; k: number; niveau: string }[]>((acc, { a }) => {
+      const lignes = wrap(a.texte, 42).map((t, k) => ({ t, k, niveau: a.niveau }))
+      return acc.length + lignes.length <= 7 ? [...acc, ...lignes] : acc
+    }, [])
 
   const coulAlerte = (n: string) => (n === 'danger' ? '#c4162a' : n === 'warn' ? '#b25e09' : '#1f8a4c')
 
@@ -101,8 +130,8 @@ export function construireSvgRecap(i: HydroInput, r: HydroResultat, date = new D
   <rect x="100" y="470" width="190" height="120" rx="22" fill="#e8f0fe"/>
   <text x="195" y="520" font-size="26" font-weight="700" fill="#0a63c9" text-anchor="middle">POMPE</text>
   <text x="195" y="562" font-size="26" fill="#1d1d1f" text-anchor="middle">${esc(fmt(i.pressionPompe, 0))} bar</text>
-  <path d="M290 530 C 400 460, 520 600, 640 530 C 700 495, 750 530, 800 530" stroke="url(#hose)" stroke-width="16" fill="none" stroke-linecap="round"/>
-  <text x="545" y="470" font-size="22" fill="#6e6e73" text-anchor="middle">Flexible ${esc(libelleFlexible(i.diametre))} · ${esc(fmt(i.longueur, 0))} m</text>
+  ${dessinFlexible(r)}
+  <text x="545" y="470" font-size="22" fill="#6e6e73" text-anchor="middle">${esc(texteFlexible(r))}</text>
   <text x="545" y="630" font-size="24" font-weight="700" fill="#c4162a" text-anchor="middle">− ${esc(fmt(r.pertesTotales, 1))} bar de pertes</text>
   <polygon points="800,500 880,515 880,545 800,560" fill="#0a63c9"/>
   <line x1="880" y1="530" x2="960" y2="530" stroke="#2b8cf0" stroke-width="5" stroke-dasharray="4 8" stroke-linecap="round"/>
@@ -124,7 +153,7 @@ export function construireSvgRecap(i: HydroInput, r: HydroResultat, date = new D
   <text x="${gx + 400}" y="${gy + 128}" font-size="22" fill="#3a3a3c">Pertes ${esc(fmt(r.pertesTotales, 1))} bar (${esc(fmt(i.pressionPompe > 0 ? r.pertesTotales / i.pressionPompe * 100 : 0, 0))} %)</text>
 
   <!-- Tuiles KPI -->
-  ${tuile(60, 950, 300, 140, 'Vitesse flexible', fmt(r.vitesse, 1), 'm/s', '#1d1d1f')}
+  ${tuile(60, 950, 300, 140, r.troncons.length > 1 ? 'Vitesse max' : 'Vitesse flexible', fmt(r.vitesse, 1), 'm/s', '#1d1d1f')}
   ${tuile(390, 950, 300, 140, 'Pompe requise', fmt(r.pressionPompeRequise, 0), 'bar', r.pressionPompeRequise > i.pressionPompe ? '#c4162a' : '#1f8a4c')}
   ${tuile(720, 950, 300, 140, 'Puissance absorbée', fmt(r.puissanceAbsorbee, 1), 'kW', '#1d1d1f')}
 
@@ -135,7 +164,7 @@ export function construireSvgRecap(i: HydroInput, r: HydroResultat, date = new D
   <text x="88" y="1270" font-size="28" font-weight="700" fill="#1d1d1f">Avant : ${i.jetsAvant} × Ø ${esc(fmt(r.diametreAvant, 2))} mm</text>
 
   <rect x="${60 + (W - 150) / 2 + 30}" y="1110" width="${(W - 150) / 2}" height="195" rx="28" fill="#ffffff"/>
-  ${lignesAlertes.map((l, n) => `<text x="${60 + (W - 150) / 2 + 58}" y="${1150 + n * 25}" font-size="19" fill="${coulAlerte(l.niveau)}">${l.k === 0 ? '• ' : '  '}${esc(l.t)}</text>`).join('\n  ')}
+  ${lignesAlertes.map((l, n) => `<text x="${60 + (W - 150) / 2 + 58}" y="${1148 + n * 23}" font-size="18" fill="${coulAlerte(l.niveau)}">${l.k === 0 ? '• ' : '  '}${esc(l.t)}</text>`).join('\n  ')}
 
   <text x="${W / 2}" y="1332" font-size="18" fill="#8e8e93" text-anchor="middle">Estimation théorique indicative, à valider avec le fabricant de la pompe, du flexible et de la buse.</text>
 </svg>`

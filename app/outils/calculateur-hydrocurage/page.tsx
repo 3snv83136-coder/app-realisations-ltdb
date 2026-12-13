@@ -5,46 +5,66 @@ import LtdbLogoLink from '@/components/LtdbLogoLink'
 import {
   DEBITS_TABLE,
   FLEXIBLES,
+  BORNES_TRONCON,
   HYDRO_BORNES,
   HYDRO_DEFAUT,
+  MAX_TRONCONS,
   calculerHydrocurage,
   fmt,
   resumeTexte,
+  type CleNumerique,
   type HydroInput,
   type HydroResultat,
+  type Troncon,
 } from '@/lib/hydrocurage'
 import { construireSvgRecap, statutHydro, svgVersPng } from '@/lib/hydrocurage-image'
 
-type Cle = keyof HydroInput
-type Saisie = Record<Cle, string>
+type Cle = CleNumerique
+type SaisieTroncon = { diametre: string; longueur: string }
+type Saisie = Record<Cle, string> & { troncons: SaisieTroncon[] }
+type Erreurs = Partial<Record<string, string>>
+
+const txt = (n: number) => String(n).replace('.', ',')
 
 const versSaisie = (i: HydroInput): Saisie => {
-  const s = {} as Saisie
-  for (const k of Object.keys(i) as Cle[]) {
+  const s = { troncons: i.troncons.map(t => ({ diametre: txt(t.diametre), longueur: txt(t.longueur) })) } as Saisie
+  for (const k of Object.keys(HYDRO_BORNES) as Cle[]) {
     const v = i[k]
-    s[k] = v === null ? '' : String(v).replace('.', ',')
+    s[k] = v === null ? '' : txt(v)
   }
   return s
 }
 
 const ENTIERS: Cle[] = ['jetsArriere', 'jetsAvant']
 
-function lireSaisie(s: Saisie): { input: HydroInput | null; erreurs: Partial<Record<Cle, string>> } {
-  const erreurs: Partial<Record<Cle, string>> = {}
-  const out: Partial<Record<Cle, number | null>> = {}
-  for (const k of Object.keys(s) as Cle[]) {
-    const brut = s[k].trim().replace(',', '.')
-    if (k === 'pressionAdmissible' && brut === '') { out[k] = null; continue }
-    const v = Number(brut)
-    const b = HYDRO_BORNES[k]
-    if (brut === '' || !Number.isFinite(v) || v < b.min || v > b.max || (ENTIERS.includes(k) && !Number.isInteger(v))) {
-      erreurs[k] = `Entre ${String(b.min).replace('.', ',')} et ${String(b.max).replace('.', ',')}`
-    } else {
-      out[k] = v
-    }
+function lireNombre(brutTxt: string, b: { min: number; max: number }, entier = false): number | string {
+  const brut = brutTxt.trim().replace(',', '.')
+  const v = Number(brut)
+  if (brut === '' || !Number.isFinite(v) || v < b.min || v > b.max || (entier && !Number.isInteger(v))) {
+    return `Entre ${txt(b.min)} et ${txt(b.max)}`
   }
+  return v
+}
+
+function lireSaisie(s: Saisie): { input: HydroInput | null; erreurs: Erreurs } {
+  const erreurs: Erreurs = {}
+  const out: Partial<Record<Cle, number | null>> = {}
+  for (const k of Object.keys(HYDRO_BORNES) as Cle[]) {
+    if (k === 'pressionAdmissible' && s[k].trim() === '') { out[k] = null; continue }
+    const v = lireNombre(s[k], HYDRO_BORNES[k], ENTIERS.includes(k))
+    if (typeof v === 'string') erreurs[k] = v
+    else out[k] = v
+  }
+  const troncons: Troncon[] = []
+  s.troncons.forEach((t, n) => {
+    const d = lireNombre(t.diametre, BORNES_TRONCON.diametre)
+    const l = lireNombre(t.longueur, BORNES_TRONCON.longueur)
+    if (typeof d === 'string') erreurs[`t${n}d`] = d
+    if (typeof l === 'string') erreurs[`t${n}l`] = l
+    if (typeof d === 'number' && typeof l === 'number') troncons.push({ diametre: d, longueur: l })
+  })
   if (Object.keys(erreurs).length) return { input: null, erreurs }
-  return { input: out as HydroInput, erreurs }
+  return { input: { ...(out as Record<Cle, number> & { pressionAdmissible: number | null }), troncons }, erreurs }
 }
 
 function Champ({ label, unite, aide, valeur, erreur, onChange, placeholder }: {
@@ -102,7 +122,12 @@ export default function CalculateurHydrocuragePage() {
   const resultat: HydroResultat | null = useMemo(() => (input ? calculerHydrocurage(input) : null), [input])
 
   const maj = (k: Cle) => (v: string) => setSaisie(s => ({ ...s, [k]: v }))
-  const flexibleChoisi = FLEXIBLES.find(f => String(f.mm).replace('.', ',') === saisie.diametre)?.mm
+  const majTroncon = (n: number, champ: keyof SaisieTroncon) => (v: string) =>
+    setSaisie(s => ({ ...s, troncons: s.troncons.map((t, k) => (k === n ? { ...t, [champ]: v } : t)) }))
+  const ajouterTroncon = () =>
+    setSaisie(s => (s.troncons.length >= MAX_TRONCONS ? s : { ...s, troncons: [...s.troncons, { diametre: txt(6.35), longueur: '25' }] }))
+  const retirerTroncon = (n: number) =>
+    setSaisie(s => (s.troncons.length <= 1 ? s : { ...s, troncons: s.troncons.filter((_, k) => k !== n) }))
 
   const flash = (m: string) => {
     setMessage(m)
@@ -186,23 +211,61 @@ export default function CalculateurHydrocuragePage() {
               <div className="grid grid-cols-2 gap-3">
                 <Champ label="Débit réel" unite="L/min" valeur={saisie.debit} erreur={erreurs.debit} onChange={maj('debit')} />
                 <Champ label="Pression pompe" unite="bar" valeur={saisie.pressionPompe} erreur={erreurs.pressionPompe} onChange={maj('pressionPompe')} />
-                <label className="block col-span-2">
-                  <span className="text-[13px] font-medium">Flexible (Ø intérieur)</span>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {FLEXIBLES.map(f => (
-                      <button
-                        key={f.label}
-                        type="button"
-                        onClick={() => maj('diametre')(String(f.mm).replace('.', ','))}
-                        className={`rounded-full px-3 py-1.5 text-sm ${flexibleChoisi === f.mm ? 'bg-[#0071e3] text-white' : 'bg-[#f5f5f7] text-[#1d1d1f]'}`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                </label>
-                <Champ label="Ø réel" unite="mm" aide="Modifiable si différent du nominal" valeur={saisie.diametre} erreur={erreurs.diametre} onChange={maj('diametre')} />
-                <Champ label="Longueur" unite="m" valeur={saisie.longueur} erreur={erreurs.longueur} onChange={maj('longueur')} />
+                <div className="col-span-2 space-y-3">
+                  {saisie.troncons.map((t, n) => {
+                    const choisi = FLEXIBLES.find(f => txt(f.mm) === t.diametre)?.mm
+                    const detail = resultat?.troncons[n]
+                    return (
+                      <div key={n} className="rounded-2xl border border-black/[0.08] p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-semibold">
+                            {saisie.troncons.length > 1 ? `Tronçon ${n + 1}${n === 0 ? ' (côté pompe)' : n === saisie.troncons.length - 1 ? ' (côté buse)' : ''}` : 'Flexible (Ø intérieur)'}
+                          </span>
+                          <span className="flex items-center gap-3">
+                            {detail && saisie.troncons.length > 1 && (
+                              <span className="text-xs tabular-nums text-[#6e6e73]">− {fmt(detail.perte, 1)} bar · {fmt(detail.vitesse, 1)} m/s</span>
+                            )}
+                            {saisie.troncons.length > 1 && (
+                              <button type="button" onClick={() => retirerTroncon(n)} className="text-sm text-[#c4162a]" aria-label={`Retirer le tronçon ${n + 1}`}>
+                                Retirer
+                              </button>
+                            )}
+                          </span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {FLEXIBLES.map(f => (
+                            <button
+                              key={f.label}
+                              type="button"
+                              onClick={() => majTroncon(n, 'diametre')(txt(f.mm))}
+                              className={`rounded-full px-3 py-1.5 text-sm ${choisi === f.mm ? 'bg-[#0071e3] text-white' : 'bg-[#f5f5f7] text-[#1d1d1f]'}`}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="mt-3 grid grid-cols-2 gap-3">
+                          <Champ label="Ø réel" unite="mm" aide="Si différent du nominal" valeur={t.diametre} erreur={erreurs[`t${n}d`]} onChange={majTroncon(n, 'diametre')} />
+                          <Champ label="Longueur" unite="m" valeur={t.longueur} erreur={erreurs[`t${n}l`]} onChange={majTroncon(n, 'longueur')} />
+                        </div>
+                      </div>
+                    )
+                  })}
+                  {saisie.troncons.length < MAX_TRONCONS && (
+                    <button
+                      type="button"
+                      onClick={ajouterTroncon}
+                      className="w-full rounded-2xl border border-dashed border-[#0071e3]/40 py-2.5 text-sm font-medium text-[#0071e3] hover:bg-[#0071e3]/5"
+                    >
+                      + Ajouter un tronçon d&apos;un autre diamètre
+                    </button>
+                  )}
+                  {resultat && saisie.troncons.length > 1 && (
+                    <p className="text-xs text-[#6e6e73]">
+                      Total {fmt(resultat.longueurTotale, 0)} m · pertes cumulées {fmt(resultat.perteFlexible, 1)} bar · débit max pour le budget : {fmt(resultat.debitLimiteEnsemble, 0)} L/min
+                    </p>
+                  )}
+                </div>
                 <Champ label="Pertes accessoires" unite="bar" aide="Enrouleur, raccords, vannes" valeur={saisie.pertesAccessoires} erreur={erreurs.pertesAccessoires} onChange={maj('pertesAccessoires')} />
                 <Champ label="Pression admissible" unite="bar" aide="Ensemble HP (optionnel)" placeholder="—" valeur={saisie.pressionAdmissible} erreur={erreurs.pressionAdmissible} onChange={maj('pressionAdmissible')} />
               </div>
@@ -251,8 +314,8 @@ export default function CalculateurHydrocuragePage() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
-                    <Kpi titre="Perte flexible" valeur={fmt(resultat.perteFlexible, 1)} unite="bar" accent={resultat.perteFlexible > input.budgetPertes ? 'ko' : 'ok'} />
-                    <Kpi titre="Vitesse" valeur={fmt(resultat.vitesse, 1)} unite="m/s" />
+                    <Kpi titre={input.troncons.length > 1 ? 'Pertes flexibles' : 'Perte flexible'} valeur={fmt(resultat.perteFlexible, 1)} unite="bar" accent={resultat.perteFlexible > input.budgetPertes ? 'ko' : 'ok'} />
+                    <Kpi titre={input.troncons.length > 1 ? 'Vitesse max' : 'Vitesse'} valeur={fmt(resultat.vitesse, 1)} unite="m/s" />
                     <Kpi titre="Pompe requise" valeur={fmt(resultat.pressionPompeRequise, 0)} unite="bar" accent={resultat.pressionPompeRequise > input.pressionPompe ? 'ko' : 'ok'} />
                     <Kpi titre="Puissance absorbée" valeur={fmt(resultat.puissanceAbsorbee, 1)} unite="kW" />
                   </div>
@@ -326,7 +389,7 @@ export default function CalculateurHydrocuragePage() {
 
         {resultat && input && (
           <>
-            <Carte titre="4 · Comparateur de flexibles" sous={`Pour ${fmt(input.debit, 0)} L/min sur ${fmt(input.longueur, 0)} m · débit max = budget de ${fmt(input.budgetPertes, 0)} bar`}>
+            <Carte titre="4 · Comparateur de flexibles" sous={`Pour ${fmt(input.debit, 0)} L/min sur ${fmt(resultat.longueurTotale, 0)} m${input.troncons.length > 1 ? ' (si toute la longueur était dans un seul diamètre)' : ''} · débit max = budget de ${fmt(input.budgetPertes, 0)} bar`}>
               <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
                 <table className="w-full min-w-[480px] text-sm tabular-nums">
                   <thead>

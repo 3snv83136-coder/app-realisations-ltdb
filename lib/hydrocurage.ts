@@ -28,15 +28,18 @@ export const K_ORIFICE = 0.66643244
 export const PRESSIONS_TABLE = [100, 150, 200, 250, 300, 350, 400]
 export const DEBITS_TABLE = [2, 5, 10, 15, 20]
 
+/** Un tronçon de flexible : Ø intérieur réel (mm) et longueur (m). */
+export type Troncon = { diametre: number; longueur: number }
+
+export const MAX_TRONCONS = 6
+
 export type HydroInput = {
   /** Débit réel envoyé (L/min) */
   debit: number
   /** Pression de service pompe (bar) */
   pressionPompe: number
-  /** Diamètre intérieur réel du flexible (mm) */
-  diametre: number
-  /** Longueur du flexible (m) */
-  longueur: number
+  /** Tronçons de flexible bout à bout, de la pompe vers la buse */
+  troncons: Troncon[]
   /** Pression de service admissible de l'ensemble HP (bar), null = non renseignée */
   pressionAdmissible: number | null
   /** Pertes accessoires estimées (bar) */
@@ -61,8 +64,7 @@ export type HydroInput = {
 export const HYDRO_DEFAUT: HydroInput = {
   debit: 40,
   pressionPompe: 300,
-  diametre: 12.7,
-  longueur: 50,
+  troncons: [{ diametre: 12.7, longueur: 50 }],
   pressionAdmissible: null,
   pertesAccessoires: 0,
   budgetPertes: 30,
@@ -76,12 +78,18 @@ export const HYDRO_DEFAUT: HydroInput = {
   insertAvant: 1.1,
 }
 
-/** Bornes de saisie (identiques à l'outil d'origine). */
-export const HYDRO_BORNES: Record<keyof HydroInput, { min: number; max: number }> = {
-  debit: { min: 0.1, max: 1500 },
-  pressionPompe: { min: 1, max: 1000 },
+export type CleNumerique = Exclude<keyof HydroInput, 'troncons'>
+
+/** Bornes d'un tronçon de flexible. */
+export const BORNES_TRONCON: Record<keyof Troncon, { min: number; max: number }> = {
   diametre: { min: 0.5, max: 100 },
   longueur: { min: 0, max: 1000 },
+}
+
+/** Bornes de saisie (identiques à l'outil d'origine). */
+export const HYDRO_BORNES: Record<CleNumerique, { min: number; max: number }> = {
+  debit: { min: 0.1, max: 1500 },
+  pressionPompe: { min: 1, max: 1000 },
   pressionAdmissible: { min: 1, max: 1500 },
   pertesAccessoires: { min: 0, max: 500 },
   budgetPertes: { min: 0.1, max: 500 },
@@ -124,6 +132,31 @@ export function debitLimite(diametreMm: number, longueurM: number, budgetBar: nu
   return lo
 }
 
+/** Perte totale (bar) d'un ensemble de tronçons à un débit donné. */
+export function perteEnsemble(debitLmin: number, troncons: Troncon[]): number {
+  return troncons.reduce((s, t) => s + hydraulique(debitLmin, t.diametre, t.longueur).perte, 0)
+}
+
+/** Débit (L/min) qui consomme exactement le budget de pertes sur l'ensemble des tronçons. */
+export function debitLimiteEnsemble(troncons: Troncon[], budgetBar: number): number {
+  if (troncons.every(t => t.longueur === 0)) return Infinity
+  let lo = 0
+  let hi = 1
+  while (perteEnsemble(hi, troncons) < budgetBar && hi < 1e6) hi *= 2
+  for (let k = 0; k < 60; k += 1) {
+    const m = (lo + hi) / 2
+    if (perteEnsemble(m, troncons) > budgetBar) hi = m
+    else lo = m
+  }
+  return lo
+}
+
+/** Libellé nominal d'un Ø (ex. « 1/2″ ») ou « Ø x mm ». */
+export function libelleDiametre(mm: number): string {
+  const f = FLEXIBLES.find(x => Math.abs(x.mm - mm) < 0.001)
+  return f ? f.label : `Ø ${fmt(mm, 1)} mm`
+}
+
 /** Ø d'un orifice (mm) pour un débit (L/min) à une pression (bar). */
 export function diametreOrifice(debitLmin: number, pressionBar: number, cd: number): number {
   if (debitLmin === 0) return 0
@@ -132,8 +165,15 @@ export function diametreOrifice(debitLmin: number, pressionBar: number, cd: numb
 
 export type Alerte = { texte: string; niveau: 'info' | 'warn' | 'danger' }
 
+export type DetailTroncon = Troncon & { label: string; vitesse: number; perte: number }
+
 export type HydroResultat = {
+  /** Vitesse maximale (tronçon le plus étroit) */
   vitesse: number
+  longueurTotale: number
+  troncons: DetailTroncon[]
+  /** Débit max de l'ensemble pour rester dans le budget de pertes */
+  debitLimiteEnsemble: number
   perteFlexible: number
   pertesTotales: number
   /** Pression estimée à la buse (bar), ≤ 0 = impossible */
@@ -159,7 +199,15 @@ export type HydroResultat = {
 }
 
 export function calculerHydrocurage(i: HydroInput): HydroResultat {
-  const h = hydraulique(i.debit, i.diametre, i.longueur)
+  const troncons: DetailTroncon[] = i.troncons.map(t => {
+    const a = hydraulique(i.debit, t.diametre, t.longueur)
+    return { ...t, label: libelleDiametre(t.diametre), vitesse: a.vitesse, perte: a.perte }
+  })
+  const longueurTotale = i.troncons.reduce((s, t) => s + t.longueur, 0)
+  const h = {
+    vitesse: troncons.reduce((m, t) => Math.max(m, t.vitesse), 0),
+    perte: troncons.reduce((s, t) => s + t.perte, 0),
+  }
   const pertesTotales = h.perte + i.pertesAccessoires
   const pressionBuse = i.pressionPompe - pertesTotales
   const pressionPompeRequise = i.pressionCible + pertesTotales
@@ -182,19 +230,28 @@ export function calculerHydrocurage(i: HydroInput): HydroResultat {
     alertes.push({ niveau: 'info', texte: 'Pressions calculées sous la valeur saisie ; vérifier aussi la pression maximale et les pointes réelles de la machine.' })
   }
   if (pressionBuse <= 0) alertes.push({ niveau: 'danger', texte: 'Point impossible : les pertes estimées absorbent toute la pression disponible.' })
-  if (h.perte > i.budgetPertes) alertes.push({ niveau: 'warn', texte: 'Le flexible dépasse le budget de pertes choisi. Envisager un diamètre supérieur ou un débit inférieur.' })
+  if (h.perte > i.budgetPertes) {
+    alertes.push({
+      niveau: 'warn',
+      texte: troncons.length > 1
+        ? 'Les flexibles dépassent le budget de pertes : agrandir le tronçon qui perd le plus ou baisser le débit.'
+        : 'Le flexible dépasse le budget de pertes choisi. Envisager un diamètre supérieur ou un débit inférieur.',
+    })
+  }
   if (i.pressionPompe < pressionPompeRequise) alertes.push({ niveau: 'warn', texte: 'La pompe ne fournit pas la pression souhaitée à la buse à ce débit.' })
   if (!jetsValides) alertes.push({ niveau: 'warn', texte: 'Configuration de jets invalide : prévoir un débit positif pour chaque catégorie de trous présente.' })
 
+  // Comparateur : si toute la longueur était dans un seul diamètre
+  const unique = i.troncons.every(t => Math.abs(t.diametre - i.troncons[0].diametre) < 0.001)
   const comparateur = FLEXIBLES.map(f => {
-    const a = hydraulique(i.debit, f.mm, i.longueur)
+    const a = hydraulique(i.debit, f.mm, longueurTotale)
     return {
       label: f.label,
       mm: f.mm,
       vitesse: a.vitesse,
       perte: a.perte,
-      debitLimite: debitLimite(f.mm, i.longueur, i.budgetPertes),
-      choisi: Math.abs(f.mm - i.diametre) < 0.001,
+      debitLimite: debitLimite(f.mm, longueurTotale, i.budgetPertes),
+      choisi: unique && Math.abs(f.mm - i.troncons[0].diametre) < 0.001,
     }
   })
 
@@ -218,6 +275,9 @@ export function calculerHydrocurage(i: HydroInput): HydroResultat {
 
   return {
     vitesse: h.vitesse,
+    longueurTotale,
+    troncons,
+    debitLimiteEnsemble: debitLimiteEnsemble(i.troncons, i.budgetPertes),
     perteFlexible: h.perte,
     pertesTotales,
     pressionBuse,
@@ -250,7 +310,7 @@ export function resumeTexte(i: HydroInput, r: HydroResultat): string {
   return [
     'Les Techniciens du Débouchage – Prédimensionnement hydrocurage',
     `Débit ${fmt(i.debit)} L/min | pompe ${fmt(i.pressionPompe)} bar`,
-    `Flexible Ø ${fmt(i.diametre, 2)} mm, ${fmt(i.longueur)} m`,
+    `Flexible : ${r.troncons.map(t => `${fmt(t.longueur, 0)} m en ${t.label} (${fmt(t.perte)} bar)`).join(' + ')} = ${fmt(r.longueurTotale, 0)} m`,
     `Pertes estimées ${fmt(r.pertesTotales)} bar | pression buse ${ok ? `${fmt(r.pressionBuse)} bar` : 'impossible'}`,
     `Jets arrière : ${i.jetsArriere} × ${fmt(r.diametreArriere, 3)} mm | jets avant : ${i.jetsAvant} × ${fmt(r.diametreAvant, 3)} mm`,
     `Cd ${fmt(i.cd, 2)} | pression admissible ${i.pressionAdmissible === null ? 'non renseignée' : `${fmt(i.pressionAdmissible)} bar`}`,
