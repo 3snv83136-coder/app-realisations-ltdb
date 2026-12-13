@@ -1,6 +1,7 @@
 'use client'
 import Link from "next/link"
 import { useSession } from "next-auth/react"
+import type { AppIconName, AppItem } from "@/components/AppGrid"
 
 export type HubTool = {
   href: string
@@ -229,4 +230,48 @@ export function crmPlusModules(isOwner: boolean): { hubs: HubGroup[]; tools: Hub
     .filter(h => h.links.length > 0)
   const tools = ADMIN_TOOLS.filter(t => (!t.ownerOnly || isOwner) && !ACCUEIL_HREFS.has(t.href))
   return { hubs, tools }
+}
+
+/** Icône + couleur de chaque module dans la grille sombre. */
+const APP_STYLE: Record<string, { icon: AppIconName; color: string; label?: string }> = {
+  '/historique': { icon: 'folder', color: 'bg-[#2d5f7c]', label: 'Fiches' },
+  '/nouveau': { icon: 'filePlus', color: 'bg-[#e07b5f]', label: '+ Fiche' },
+  '/rapport-externe': { icon: 'globe', color: 'bg-[#6b4f3a]', label: 'Rapport ext.' },
+  '/rapports': { icon: 'file', color: 'bg-[#3f7d4f]', label: 'Rapports' },
+  '/articles': { icon: 'news', color: 'bg-[#c7742b]', label: 'Articles SEO' },
+  '/backlinks': { icon: 'link', color: 'bg-[#1f4e9c]' },
+  '/accord': { icon: 'handshake', color: 'bg-[#2b7766]' },
+  '/accord/nouveau': { icon: 'pen', color: 'bg-[#3c6ea6]', label: '+ Accord' },
+  '/inspection': { icon: 'camera', color: 'bg-[#2a7d6c]' },
+  '/outils/calculateur-hydrocurage': { icon: 'drop', color: 'bg-[#1f6b8a]' },
+  '/attestation': { icon: 'check', color: 'bg-[#8a5a2b]' },
+  '/clients': { icon: 'users', color: 'bg-[#6b4f3a]' },
+  '/statistiques': { icon: 'chart', color: 'bg-[#1f4e9c]' },
+  '/comptabilite': { icon: 'briefcase', color: 'bg-[#4a6b58]' },
+  '/rh': { icon: 'idCard', color: 'bg-[#a3302f]' },
+  '/techniciens': { icon: 'hardhat', color: 'bg-[#c7742b]' },
+  '/reglages/prestations': { icon: 'tag', color: 'bg-[#1e6b45]' },
+  '/admin/documents': { icon: 'bank', color: 'bg-[#3a3756]' },
+  '/admin/comptes': { icon: 'users', color: 'bg-[#2d5f7c]', label: 'Comptes' },
+  '/acces-demo': { icon: 'key', color: 'bg-[#5a4a7c]' },
+  '/mail': { icon: 'mail', color: 'bg-[#3c6ea6]' },
+  '/post-gmb': { icon: 'pin', color: 'bg-[#a3302f]' },
+  '/visites-ia': { icon: 'bot', color: 'bg-[#d9a443]' },
+  '/connexions': { icon: 'lock', color: 'bg-[#1a1512]' },
+}
+
+/** Modules du CRM plus à plat (liens des hubs + outils), sans doublon d'URL. */
+export function crmPlusApps(isOwner: boolean): AppItem[] {
+  const { hubs, tools } = crmPlusModules(isOwner)
+  const vus = new Set<string>()
+  const out: AppItem[] = []
+  const ajouter = (href: string, label: string) => {
+    if (vus.has(href)) return
+    vus.add(href)
+    const st = APP_STYLE[href]
+    out.push({ href, label: st?.label ?? label, icon: st?.icon ?? 'grid', color: st?.color ?? 'bg-[#3a3756]', outline: href === '/connexions' })
+  }
+  hubs.forEach(h => h.links.forEach(l => ajouter(l.href, l.label)))
+  tools.forEach(t => ajouter(t.href, t.label))
+  return out
 }
