@@ -7,6 +7,7 @@ export const TECH_PAGE_PREFIXES = [
   "/mes-interventions",
   "/intervention/",
   "/accord",
+  "/outils/",
   "/login",
 ] as const
 

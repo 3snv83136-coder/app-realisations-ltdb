@@ -90,6 +90,7 @@ export const ADMIN_TOOLS: HubTool[] = [
   { href: '/relances',         emoji: '🔔', label: 'Relances',      desc: 'Stop avis/devis',     bg: 'bg-gradient-to-br from-orange-500 to-red-600',    text: 'white' },
   { href: '/avis-google',      emoji: '⭐', label: 'Avis Google',   desc: 'Stats & renvoi',      bg: 'bg-gradient-to-br from-amber-400 to-orange-600',  text: 'black' },
   { href: '/inspection',       emoji: '📹', label: 'Caméra',        desc: 'Inspection NF',       bg: 'bg-gradient-to-br from-sky-400 to-sky-600',       text: 'white' },
+  { href: '/outils/calculateur-hydrocurage', emoji: '💧', label: 'Calcul HP', desc: 'Buses & flexibles', bg: 'bg-gradient-to-br from-cyan-400 to-blue-600', text: 'white' },
   { href: '/attestation',      emoji: '✅', label: 'Attestation',   desc: 'SPANC',               bg: 'bg-gradient-to-br from-[#a18249] to-[#6e5530]',   text: 'white' },
   { href: '/historique',       emoji: '📚', label: 'Historique',    desc: 'Interventions',       bg: 'bg-gradient-to-br from-slate-400 to-slate-600',   text: 'white' },
   { href: '/clients',          emoji: '👥', label: 'Clients',       desc: 'Annuaire',            bg: 'bg-gradient-to-br from-teal-500 to-teal-700',     text: 'white' },
