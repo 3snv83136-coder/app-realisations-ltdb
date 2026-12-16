@@ -21,6 +21,7 @@ export function escapeHtml(s: unknown): string {
 export function getResendFromEmail(): string {
   return (
     process.env.RESEND_FROM_EMAIL
+    || process.env.RESEND_FROM
     || (process.env.RESEND_TEST_EMAIL ? 'onboarding@resend.dev' : 'contact@lestechniciensdudebouchage.fr')
   )
 }

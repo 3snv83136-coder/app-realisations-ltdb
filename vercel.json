@@ -19,12 +19,12 @@
       "schedule": "0 * * * *"
     },
     {
-      "path": "/api/cron/annuler-relances-factures-payees",
-      "schedule": "0 6 * * *"
+      "path": "/api/cron/sms-avis-alerte",
+      "schedule": "30 7 * * *"
     },
     {
-      "path": "/api/cron/facture-sms-relances",
-      "schedule": "15 * * * *"
+      "path": "/api/cron/annuler-relances-factures-payees",
+      "schedule": "0 6 * * *"
     }
   ],
   "functions": {
@@ -41,6 +41,9 @@
     "app/api/cron/avis-sms-relances/route.ts": {
       "maxDuration": 120
     },
+    "app/api/cron/sms-avis-alerte/route.ts": {
+      "maxDuration": 60
+    },
     "app/api/cron/annuler-relances-factures-payees/route.ts": {
       "maxDuration": 120
     },
@@ -51,9 +54,6 @@
       "maxDuration": 120
     },
     "app/api/notify-rapport-facture/route.ts": {
-      "maxDuration": 120
-    },
-    "app/api/cron/facture-sms-relances/route.ts": {
       "maxDuration": 120
     }
   }
