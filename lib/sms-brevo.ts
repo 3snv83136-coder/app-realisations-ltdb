@@ -11,6 +11,26 @@ export function isBrevoSmsConfigured(): boolean {
   return !!process.env.BREVO_API_KEY
 }
 
+/** Crédits SMS restants (compte Brevo). null si indisponible. */
+export async function fetchBrevoSmsCredits(): Promise<number | null> {
+  const apiKey = process.env.BREVO_API_KEY
+  if (!apiKey) return null
+  try {
+    const res = await fetch("https://api.brevo.com/v3/account", {
+      headers: { "api-key": apiKey, accept: "application/json" },
+      cache: "no-store",
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as {
+      plan?: Array<{ type?: string; credits?: number }>
+    }
+    const smsPlan = (data.plan || []).find((p) => p.type === "sms")
+    return typeof smsPlan?.credits === "number" ? smsPlan.credits : null
+  } catch {
+    return null
+  }
+}
+
 export function getBrevoSender(): string {
   const raw = (process.env.BREVO_SMS_SENDER || "LTDB").replace(/[^A-Za-z0-9]/g, "")
   return (raw || "LTDB").slice(0, 11)

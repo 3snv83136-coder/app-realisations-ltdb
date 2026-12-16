@@ -573,6 +573,7 @@ export async function envoyerSmsAvisEchus(): Promise<{
           sent_at: new Date().toISOString(),
           provider: r.provider,
           message_id: r.messageId ?? null,
+          last_error: null,
         }
         sent++
         changed = true
@@ -587,6 +588,8 @@ export async function envoyerSmsAvisEchus(): Promise<{
           )
         } catch { /* best-effort journal */ }
       } else {
+        updated[i] = { ...item, phone, last_error: r.error }
+        changed = true
         errors.push(`${row.id} J+${item.day}: ${r.error}`)
       }
     }
@@ -601,6 +604,29 @@ export async function envoyerSmsAvisEchus(): Promise<{
   }
 
   return { scanned, sent, skippedNoPhone, errors }
+}
+
+/** SMS avis prévus dont la date est passée mais non envoyés (ni annulés). */
+export async function countOverdueAvisSms(): Promise<number> {
+  const sb = getSupabaseOrNull()
+  if (!sb) return 0
+  const { data: rows } = await sb
+    .from("interventions")
+    .select("avis_sms_plan")
+    .or("avis_recu.eq.false,avis_recu.is.null")
+    .not("avis_sms_plan", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(400)
+  const now = Date.now()
+  let n = 0
+  for (const row of rows || []) {
+    for (const item of parseAvisSmsPlan(row.avis_sms_plan)) {
+      if (avisItemChannel(item) !== "sms") continue
+      if (item.sent || item.canceled) continue
+      if (new Date(item.send_at).getTime() <= now) n++
+    }
+  }
+  return n
 }
 
 export type AvisGoogleCampagne = {

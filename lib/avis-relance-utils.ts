@@ -16,6 +16,8 @@ export type AvisSmsPlanItem = {
   channel?: AvisRelanceChannel
   email?: string | null
   resend_id?: string | null
+  /** Dernière erreur d'envoi SMS (cron / manuel). */
+  last_error?: string | null
 }
 
 /** Séquence avis Google :
