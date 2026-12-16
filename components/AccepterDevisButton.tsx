@@ -7,14 +7,14 @@ type Props = {
   devisId: string
   numero?: string | null
   statut?: string | null
-  /** Si déjà lié à une intervention (pas de création). */
+  /** Intervention éventuellement liée (une nouvelle fiche est quand même créée à l'acceptation). */
   interventionId?: string | null
   onAccepted?: () => void
   className?: string
 }
 
 /**
- * Marque un devis comme accepté, stoppe les relances et crée l'intervention au planning.
+ * Marque un devis comme accepté, stoppe les relances et crée une nouvelle intervention au planning.
  * Si déjà accepté sans fiche → propose de créer la fiche.
  */
 export default function AccepterDevisButton({
@@ -90,7 +90,7 @@ export default function AccepterDevisButton({
       onClick={() => void callAccepter(
         `Accepter le devis ${numero || devisId.slice(0, 8)} et le mettre au planning ?\n\n`
         + `• Les relances automatiques seront arrêtées.\n`
-        + `${interventionId ? '• L\'intervention liée sera mise à jour.' : '• Une intervention sera créée dans le planning.'}`,
+        + `• Une nouvelle intervention sera créée dans le planning.`,
       )}
       disabled={busy}
       className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold transition disabled:opacity-50 disabled:cursor-wait shadow-sm ${className}`}
