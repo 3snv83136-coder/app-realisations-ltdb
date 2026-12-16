@@ -48,8 +48,9 @@ export type AccepterDevisResult = {
 }
 
 /**
- * Marque un devis comme accepté, stoppe les relances, crée/met à jour l'intervention planning.
- * Idempotent : si déjà accepté sans fiche, crée la fiche.
+ * Marque un devis comme accepté, stoppe les relances, crée une NOUVELLE intervention planning.
+ * N'écrase jamais une ancienne fiche (même si le devis y était lié).
+ * Idempotent : si déjà accepté avec une fiche liée, renvoie cette fiche.
  */
 export async function accepterDevis(devisId: string): Promise<AccepterDevisResult | { ok: false; error: string; status: number }> {
   const id = (devisId || "").trim()
@@ -89,7 +90,7 @@ export async function accepterDevis(devisId: string): Promise<AccepterDevisResul
     try {
       await sb
         .from("interventions")
-        .update({ devis_relance_ids: [], devis_accepte_at: new Date().toISOString() })
+        .update({ devis_relance_ids: [] })
         .eq("id", doc.intervention_id)
     } catch {
       /* migration absente */
@@ -131,121 +132,135 @@ export async function accepterDevis(devisId: string): Promise<AccepterDevisResul
     realType = "Débouchage canalisation"
   }
 
-  let interventionId: string | null = doc.intervention_id || null
+  const previousInterventionId = typeof doc.intervention_id === "string" ? doc.intervention_id : null
+  let interventionId: string | null = null
   let created = false
 
-  if (interventionId) {
-    const { data: itv } = await sb
+  // Idempotent : devis déjà accepté + fiche encore « ouverte » créée pour ce devis → on ne double pas.
+  if (doc.statut === "accepte" && previousInterventionId) {
+    const { data: existing } = await sb
       .from("interventions")
-      .select("id, type_intervention, adresse_chantier, ville, code_postal, prix_prevu")
-      .eq("id", interventionId)
+      .select("id, statut, notes_internes, date_realisee, devis_accepte_at")
+      .eq("id", previousInterventionId)
       .maybeSingle()
-    if (itv) {
-      const row = itv as {
-        type_intervention: string | null
-        adresse_chantier: string | null
-        ville: string | null
-        code_postal: string | null
-        prix_prevu: number | null
+    const notes = typeof existing?.notes_internes === "string" ? existing.notes_internes : ""
+    const createdFromThisDevis = !!(doc.numero && notes.includes(String(doc.numero)))
+    const stillOpen = !!existing && existing.statut !== "terminee" && existing.statut !== "annulee" && !existing.date_realisee
+    if (existing && createdFromThisDevis && stillOpen) {
+      return {
+        ok: true,
+        accepted: true,
+        canceled,
+        interventionId: existing.id,
+        created: false,
+        smsSent: false,
       }
-      const update: Record<string, unknown> = {
-        devis_accepte_at: new Date().toISOString(),
-      }
-      if (!row.type_intervention || row.type_intervention === "Devis") {
-        update.type_intervention = realType
-        update.terrain_step = 0
-        update.statut = "planifiee"
-      }
-      if (!row.adresse_chantier && (payloadAdresse || client?.adresse)) {
-        update.adresse_chantier = payloadAdresse || client?.adresse
-      }
-      if (!row.ville && (payloadVille || client?.ville)) update.ville = payloadVille || client?.ville
-      if (!row.code_postal && (payloadCp || client?.code_postal)) {
-        update.code_postal = payloadCp || client?.code_postal
-      }
-      if (row.prix_prevu == null && typeof doc.montant_ttc === "number") update.prix_prevu = doc.montant_ttc
-      await sb.from("interventions").update(update).eq("id", interventionId)
-    } else {
-      interventionId = null
     }
   }
 
-  if (!interventionId) {
-    if (!client) {
-      payload.relance_ids = []
-      payload.accepte_at = new Date().toISOString()
-      await sb.from("documents").update({ statut: "accepte", payload }).eq("id", id)
-      return {
-        ok: true,
-        accepted: true,
-        canceled,
-        interventionId: null,
-        created: false,
-        smsSent: false,
-        warning: "Devis accepté, mais client introuvable : intervention non créée.",
-      }
+  // Adresse / ville : payload devis, sinon fiche liée (chantier), sinon fiche client.
+  let chantierAdresse = payloadAdresse
+  let chantierVille = payloadVille
+  let chantierCp = payloadCp
+  if (previousInterventionId && (!chantierAdresse || !chantierVille || !chantierCp)) {
+    const { data: prev } = await sb
+      .from("interventions")
+      .select("adresse_chantier, ville, code_postal")
+      .eq("id", previousInterventionId)
+      .maybeSingle()
+    if (prev) {
+      if (!chantierAdresse && prev.adresse_chantier) chantierAdresse = String(prev.adresse_chantier)
+      if (!chantierVille && prev.ville) chantierVille = String(prev.ville)
+      if (!chantierCp && prev.code_postal) chantierCp = String(prev.code_postal)
     }
+  }
 
-    const baseRow = {
-      client_id: client.id,
-      type_intervention: realType,
-      adresse_chantier: payloadAdresse || client.adresse,
-      ville: payloadVille || client.ville,
-      code_postal: payloadCp || client.code_postal,
-      date_prevue: new Date().toISOString().slice(0, 10),
-      statut: "planifiee" as const,
-      prix_prevu: typeof doc.montant_ttc === "number" ? doc.montant_ttc : null,
-      notes_internes: `Créée automatiquement depuis le devis accepté ${doc.numero || ""}`.trim(),
-      devis_accepte_at: new Date().toISOString(),
-      terrain_step: 0,
+  if (!client) {
+    payload.relance_ids = []
+    payload.accepte_at = new Date().toISOString()
+    await sb.from("documents").update({ statut: "accepte", payload }).eq("id", id)
+    return {
+      ok: true,
+      accepted: true,
+      canceled,
+      interventionId: null,
+      created: false,
+      smsSent: false,
+      warning: "Devis accepté, mais client introuvable : intervention non créée.",
     }
+  }
 
-    const baseRef = buildReference()
-    let inserted: { id: string } | null = null
-    let insertErr: { message?: string; code?: string } | null = null
-    let currentRef = baseRef
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const res = await sb
-        .from("interventions")
-        .insert({ reference: currentRef, ...baseRow })
-        .select("id")
-        .single()
-      if (!res.error && res.data) {
-        inserted = res.data as { id: string }
-        insertErr = null
-        break
-      }
-      insertErr = res.error
-      if (res.error?.code === "23505") {
-        currentRef = `${baseRef}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`
-        continue
-      }
+  const baseRow = {
+    client_id: client.id,
+    type_intervention: realType,
+    adresse_chantier: chantierAdresse || client.adresse,
+    ville: chantierVille || client.ville,
+    code_postal: chantierCp || client.code_postal,
+    date_prevue: new Date().toISOString().slice(0, 10),
+    statut: "planifiee" as const,
+    prix_prevu: typeof doc.montant_ttc === "number" ? doc.montant_ttc : null,
+    notes_internes: `Créée automatiquement depuis le devis accepté ${doc.numero || ""}`.trim(),
+    devis_accepte_at: new Date().toISOString(),
+    terrain_step: 0,
+  }
+
+  const baseRef = buildReference()
+  let inserted: { id: string } | null = null
+  let insertErr: { message?: string; code?: string } | null = null
+  let currentRef = baseRef
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const res = await sb
+      .from("interventions")
+      .insert({ reference: currentRef, ...baseRow })
+      .select("id")
+      .single()
+    if (!res.error && res.data) {
+      inserted = res.data as { id: string }
+      insertErr = null
       break
     }
+    insertErr = res.error
+    if (res.error?.code === "23505") {
+      currentRef = `${baseRef}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`
+      continue
+    }
+    break
+  }
 
-    if (!inserted) {
-      // Ne marque PAS accepté si on ne peut pas créer la fiche (évite les orphelins)
-      // Sauf si déjà accepté avant : on remonte l'erreur.
-      if (doc.statut !== "accepte") {
-        return {
-          ok: false,
-          error: `Création de l'intervention impossible : ${insertErr?.message || "erreur"}`,
-          status: 500,
-        }
-      }
+  if (!inserted) {
+    // Ne marque PAS accepté si on ne peut pas créer la fiche (évite les orphelins)
+    // Sauf si déjà accepté avant : on remonte l'erreur.
+    if (doc.statut !== "accepte") {
       return {
-        ok: true,
-        accepted: true,
-        canceled,
-        interventionId: null,
-        created: false,
-        smsSent: false,
-        warning: `Devis déjà accepté, mais création de l'intervention impossible : ${insertErr?.message || "erreur"}`,
+        ok: false,
+        error: `Création de l'intervention impossible : ${insertErr?.message || "erreur"}`,
+        status: 500,
       }
     }
+    return {
+      ok: true,
+      accepted: true,
+      canceled,
+      interventionId: null,
+      created: false,
+      smsSent: false,
+      warning: `Devis déjà accepté, mais création de l'intervention impossible : ${insertErr?.message || "erreur"}`,
+    }
+  }
 
-    interventionId = inserted.id
-    created = true
+  interventionId = inserted.id
+  created = true
+
+  // Ancienne fiche : retirer le marquage « accepté » erroné (ne jamais y coller le nouveau chantier).
+  if (previousInterventionId && previousInterventionId !== interventionId) {
+    try {
+      await sb
+        .from("interventions")
+        .update({ devis_accepte_at: null })
+        .eq("id", previousInterventionId)
+    } catch {
+      /* ignore */
+    }
   }
 
   // Statut accepté + lien document → après création réussie (ou mise à jour)

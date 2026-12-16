@@ -9,7 +9,7 @@ type Params = { params: { id: string } }
 /**
  * Marque un devis comme accepté :
  *  1. stoppe toutes les relances encore planifiées,
- *  2. crée l'intervention planning si elle n'existe pas,
+ *  2. crée une nouvelle intervention au planning (n'écrase pas une ancienne fiche),
  *  3. passe le statut du document à "accepte".
  */
 export async function POST(req: NextRequest, { params }: Params) {
