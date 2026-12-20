@@ -6,8 +6,13 @@ import {
 } from "@/lib/photo-categories"
 import { REALISATION_PAGE_STYLE } from "@/lib/realisationPageCss"
 import { formatTechnicienNom } from "@/lib/technicien-nom"
-import type { DialogueQa, RapportData, ResumeIntervention, SeoData } from "@/lib/types-documents"
-import { normalizeDialogueQa } from "@/lib/generer-dialogue-qa"
+import type { RapportData, ResumeIntervention, SeoData } from "@/lib/types-documents"
+import {
+  classerResumeIntervention,
+  extraireDonneesTechniques,
+  formatPrixTtc,
+  type DonneesTechniques,
+} from "@/lib/publish-fiche"
 
 function escapeHtml(s: string): string {
   return s
@@ -36,6 +41,8 @@ export type TechnicienPublishInfo = {
   photoUrl?: string | null
   anneesExperience?: number | null
   titreMetier?: string | null
+  /** Fiche professionnelle publique (techniciens.profil_url). */
+  profilUrl?: string | null
 }
 
 type PhotoMeta = {
@@ -68,7 +75,7 @@ export function buildContenuPrincipalFromRapport(rapport: Partial<RapportData>):
   }
 
   const diag = paragraph(rapport.diagnostic)
-  if (diag) parts.push(section("Diagnostic technique", diag))
+  if (diag) parts.push(section("Diagnostic du problème", diag))
 
   let travaux = paragraph(rapport.travaux_realises)
   const phases = Array.isArray(rapport.phases) ? rapport.phases : []
@@ -82,16 +89,11 @@ export function buildContenuPrincipalFromRapport(rapport: Partial<RapportData>):
       travaux += `<h3>${escapeHtml(titre || "Étape")}</h3>${ctx}${action}${resultat}`
     }
   }
-  const materiel = Array.isArray(rapport.materiel_utilise)
-    ? rapport.materiel_utilise.filter((m): m is string => typeof m === "string" && !!m.trim())
-    : []
-  if (materiel.length > 0) {
-    travaux += `<div class="checklist-box"><strong>Matériel utilisé :</strong><ul>${materiel.map((m) => `<li>${escapeHtml(m.trim())}</li>`).join("")}</ul></div>`
-  }
-  if (travaux.trim()) parts.push(section("Travaux réalisés", travaux))
+  // Le matériel est listé une seule fois, dans « Données techniques relevées ».
+  if (travaux.trim()) parts.push(section("Méthode de débouchage", travaux))
 
   const reco = paragraph(rapport.recommandations)
-  if (reco) parts.push(section("Recommandations", reco))
+  if (reco) parts.push(section("Conseils du technicien", reco))
 
   return parts.join("")
 }
@@ -122,9 +124,8 @@ export function buildResumeFromRapport(
     resume.probleme = rapport.diagnostic.trim().slice(0, 160)
   }
 
-  if (typeof rapport.diagnostic === "string" && rapport.diagnostic.trim()) {
-    resume.cause = rapport.diagnostic.trim().slice(0, 200)
-  }
+  // La cause n'est pas recopiée du diagnostic (souvent la méthode y figure) :
+  // classerResumeIntervention la repère dans le texte parmi les causes connues.
 
   const materiel = Array.isArray(rapport.materiel_utilise)
     ? rapport.materiel_utilise.filter((m): m is string => typeof m === "string" && !!m.trim())
@@ -139,7 +140,9 @@ export function buildResumeFromRapport(
     resume.duree = rapport.duree_intervention.trim()
   }
 
-  if (typeof rapport.travaux_realises === "string") {
+  if (typeof rapport.resultat === "string" && rapport.resultat.trim()) {
+    resume.resultat = rapport.resultat.trim()
+  } else if (typeof rapport.travaux_realises === "string") {
     const t = rapport.travaux_realises.toLowerCase()
     if (/rétabli|rétablissement|fonctionnel|écoulement|débouch/i.test(t)) {
       resume.resultat = "Écoulement rétabli"
@@ -150,19 +153,48 @@ export function buildResumeFromRapport(
   return filled.length >= 2 ? resume : null
 }
 
-function buildResumeIaHtml(resume: ResumeIntervention): string {
+/**
+ * Fiche d'intervention en haut de page : prix facturé, date, lieu, puis
+ * symptôme → cause → méthode → résultat. Pas de microdonnées ici : l'Article
+ * est déjà déclaré dans le JSON-LD (évite un second Article incomplet).
+ */
+function buildFicheInterventionHtml(
+  resume: ResumeIntervention,
+  opts: { prixTtc?: number | null; dateLabel?: string },
+): string {
   const rows: string[] = []
-  if (resume.lieu) rows.push(`<li><strong>📍 Lieu :</strong> ${escapeHtml(resume.lieu)}</li>`)
-  if (resume.probleme) rows.push(`<li><strong>Problème :</strong> ${escapeHtml(resume.probleme)}</li>`)
-  if (resume.cause) rows.push(`<li><strong>Cause :</strong> ${escapeHtml(resume.cause)}</li>`)
-  if (resume.solution) rows.push(`<li><strong>Solution :</strong> ${escapeHtml(resume.solution)}</li>`)
-  if (resume.duree) rows.push(`<li><strong>Durée :</strong> ${escapeHtml(resume.duree)}</li>`)
-  if (resume.resultat) rows.push(`<li><strong>Résultat :</strong> ${escapeHtml(resume.resultat)}</li>`)
+  const row = (label: string, value: string) =>
+    rows.push(`<li><strong>${label} :</strong> ${escapeHtml(value)}</li>`)
+  if (opts.prixTtc && opts.prixTtc > 0) row("Prix facturé", formatPrixTtc(opts.prixTtc))
+  if (opts.dateLabel) row("Date", opts.dateLabel)
+  if (resume.lieu) row("Localisation", resume.lieu)
+  if (resume.probleme) row("Symptôme", resume.probleme)
+  if (resume.cause) row("Cause", resume.cause)
+  if (resume.solution) row("Méthode", resume.solution)
+  if (resume.resultat) row("Résultat", resume.resultat)
   if (rows.length === 0) return ""
 
-  return `<section class="content-block ai-summary-block" itemscope itemtype="https://schema.org/Article">
-  <h2>Résumé intervention</h2>
+  return `<section class="content-block ai-summary-block">
+  <h2>L'intervention en bref</h2>
   <ul class="ai-summary-list">${rows.join("")}</ul>
+</section>`
+}
+
+/** Uniquement les valeurs relevées dans le rapport ; bloc absent si rien n'est connu. */
+function buildDonneesTechniquesHtml(d: DonneesTechniques): string {
+  const rows: string[] = []
+  const row = (label: string, value: string) =>
+    rows.push(`<li><strong>${label} :</strong> ${escapeHtml(value)}</li>`)
+  if (d.pointAcces) row("Point d'accès", d.pointAcces)
+  if (d.diametre) row("Diamètre de la canalisation", d.diametre)
+  if (d.materiau) row("Matériau", d.materiau)
+  if (d.longueur) row("Longueur traitée", d.longueur)
+  if (d.duree) row("Durée de l'intervention", d.duree)
+  if (d.materiel?.length) row("Matériel utilisé", d.materiel.join(", "))
+  if (rows.length === 0) return ""
+  return `<section class="content-block donnees-techniques-block">
+  <h2>Données techniques relevées</h2>
+  <ul class="donnees-techniques-list">${rows.join("")}</ul>
 </section>`
 }
 
@@ -175,7 +207,6 @@ function formatInterventionDate(isoDate?: string | null): string {
 
 function buildTechnicienBlockHtml(
   technicien: TechnicienPublishInfo,
-  rapport: Partial<RapportData> | null | undefined,
   ville: string,
   interventionDate?: string | null,
 ): string {
@@ -188,11 +219,12 @@ function buildTechnicienBlockHtml(
     ? `${titre} dans le Var depuis ${annees} année${annees > 1 ? "s" : ""}`
     : `${titre} sur ${ville} et le Var`
 
-  const materiel = Array.isArray(rapport?.materiel_utilise)
-    ? (rapport!.materiel_utilise as unknown[]).filter((m): m is string => typeof m === "string" && !!m.trim())
-    : []
-  const materielHtml = materiel.length > 0
-    ? `<p class="technicien-materiel"><strong>Matériel utilisé :</strong> ${escapeHtml(materiel.join(" + "))}.</p>`
+  const profilUrl = technicien.profilUrl?.trim() || ""
+  const nomHtml = profilUrl
+    ? `<a href="${escapeHtml(profilUrl)}" itemprop="url">${escapeHtml(nom)}</a>`
+    : escapeHtml(nom)
+  const profilHtml = profilUrl
+    ? `<p class="technicien-profil"><a href="${escapeHtml(profilUrl)}">Voir la fiche professionnelle de ${escapeHtml(nom)}</a></p>`
     : ""
 
   const dateLabel = formatInterventionDate(interventionDate)
@@ -208,10 +240,10 @@ function buildTechnicienBlockHtml(
   <div class="technicien-card">
     ${photoHtml}
     <div class="technicien-info">
-      <h2 itemprop="name">Intervention réalisée par ${escapeHtml(nom)}</h2>
+      <h2>Intervention réalisée par <span itemprop="name">${nomHtml}</span></h2>
       ${dateHtml}
       <p class="technicien-role" itemprop="jobTitle">${escapeHtml(expPhrase)}.</p>
-      ${materielHtml}
+      ${profilHtml}
     </div>
   </div>
 </section>`
@@ -252,48 +284,6 @@ function buildGalleryByCategory(
   return ""
 }
 
-function buildDialogueQaHtml(dialogue: DialogueQa | null | undefined): string {
-  const normalized = normalizeDialogueQa(dialogue)
-  if (!normalized) return ""
-
-  /**
-   * Le site public (/nos-realisations) sanitize le HTML publié :
-   * - retire <style>, <section>, <div>, …
-   * - conserve h2 / p / span (+ class)
-   * On s’aligne donc sur des <p> + classes Tailwind déjà présentes sur le site
-   * (même look que DialogueQaAdminPanel : client gris à gauche, technicien navy à droite).
-   */
-  const h2 =
-    `<h2>Questions fréquentes sur cette intervention</h2>`
-
-  const bubbles = normalized.items
-    .map((it) => {
-      const label = it.role === "client" ? "Client" : "Technicien"
-      const text = escapeHtml(it.texte)
-      if (it.role === "client") {
-        return (
-          `<p class="ltdb-dlg ltdb-dlg-client bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 mb-3 max-w-xl text-sm leading-relaxed shadow-sm">` +
-          `<span class="ltdb-dlg-label block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1">${label}</span>` +
-          `${text}</p>`
-        )
-      }
-      return (
-        `<p class="ltdb-dlg ltdb-dlg-technicien bg-slate-900 text-white rounded-xl px-4 py-3 mb-3 max-w-xl ml-auto text-sm leading-relaxed shadow-sm">` +
-        `<span class="ltdb-dlg-label block text-xs font-bold uppercase tracking-wide text-red-200 mb-1">${label}</span>` +
-        `${text}</p>`
-      )
-    })
-    .join("")
-
-  // Wrapper section+div pour l’aperçu app (style embarqué) ; le site les strippera
-  // sans casser les <p> intérieurs.
-  return (
-    `<section class="content-block dialogue-qa-block">` +
-    `${h2}<div class="dialogue-qa">${bubbles}</div>` +
-    `</section>`
-  )
-}
-
 export function buildPublishContentHtml(opts: {
   seo: SeoData
   rapport?: Partial<RapportData> | null
@@ -304,6 +294,8 @@ export function buildPublishContentHtml(opts: {
   interventionDate?: string | null
   photos?: Omit<PhotoMeta, "photoIndex">[]
   technicien?: TechnicienPublishInfo | null
+  /** Montant réellement facturé (TTC) — jamais un prix catalogue. */
+  prixFactureTtc?: number | null
 }): { content: string; seo: SeoData } {
   const { rapport, typeIntervention, ville, codePostal, technicien, cityPageUrl, interventionDate } = opts
   const seo = { ...opts.seo }
@@ -332,15 +324,34 @@ export function buildPublishContentHtml(opts: {
   if (!resumeIntervention) {
     resumeIntervention = buildResumeFromRapport(rapport, ville, codePostal)
   }
+  resumeIntervention = classerResumeIntervention(resumeIntervention, rapport)
   if (resumeIntervention) {
+    if (!resumeIntervention.lieu && ville) {
+      resumeIntervention.lieu = codePostal ? `${ville} (${codePostal})` : ville
+    }
     seo.resume_intervention = resumeIntervention
   }
 
-  const resumeIaHtml = resumeIntervention ? buildResumeIaHtml(resumeIntervention) : ""
+  const prixTtc =
+    typeof opts.prixFactureTtc === "number" && opts.prixFactureTtc > 0
+      ? opts.prixFactureTtc
+      : typeof seo.prix_facture_ttc === "number" && seo.prix_facture_ttc > 0
+        ? seo.prix_facture_ttc
+        : null
+  if (prixTtc) seo.prix_facture_ttc = prixTtc
+
+  const resumeIaHtml = resumeIntervention || prixTtc
+    ? buildFicheInterventionHtml(resumeIntervention || {}, {
+        prixTtc,
+        dateLabel: formatInterventionDate(interventionDate),
+      })
+    : ""
+
+  const donneesHtml = buildDonneesTechniquesHtml(extraireDonneesTechniques(rapport))
 
   const technicienHtml =
     technicien?.nom?.trim()
-      ? buildTechnicienBlockHtml(technicien, rapport, ville, interventionDate)
+      ? buildTechnicienBlockHtml(technicien, ville, interventionDate)
       : ""
 
   const cityLinkHtml = buildCityPageLinkHtml(
@@ -357,6 +368,8 @@ export function buildPublishContentHtml(opts: {
   )
   const galleryHtml = buildGalleryByCategory(photosWithUrl, typeIntervention, ville)
 
+  // seo.faq est déjà la FAQ unique (FAQ SEO + dialogue, dédupliquée) préparée
+  // par prepareSeoForPublish : le dialogue n'est plus affiché une seconde fois.
   const faq = Array.isArray(seo.faq) ? seo.faq : []
   const faqHtml =
     faq.length > 0
@@ -369,9 +382,7 @@ export function buildPublishContentHtml(opts: {
           .join("")}</section>`
       : ""
 
-  const dialogueHtml = buildDialogueQaHtml(seo.dialogue_qa)
-
-  const body = `${resumeIaHtml}${technicienHtml}${contenuPrincipal}${galleryHtml}${expertiseHtml}${cityLinkHtml}${faqHtml}${dialogueHtml}`
+  const body = `${resumeIaHtml}${technicienHtml}${contenuPrincipal}${donneesHtml}${galleryHtml}${expertiseHtml}${cityLinkHtml}${faqHtml}`
   const content = `${REALISATION_PAGE_STYLE}${body}`
   return { content, seo }
 }

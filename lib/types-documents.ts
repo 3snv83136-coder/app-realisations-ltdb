@@ -140,6 +140,8 @@ export interface SeoTechnicien {
   photo_url?: string | null
   annees_experience?: number | null
   titre_metier?: string | null
+  /** Fiche professionnelle publique du technicien. */
+  profil_url?: string | null
 }
 
 /** Résumé structuré « réponse IA » (lieu / problème / cause / solution / durée / résultat). */
@@ -178,6 +180,10 @@ export interface SeoData {
   contenu_principal?: string
   slug?: string
   page_url?: string
+  /** URL canonique de la page réalisation (à émettre en <link rel="canonical">). */
+  canonical_url?: string
+  /** Prix réellement facturé (TTC), affiché en haut de la page publiée. */
+  prix_facture_ttc?: number | null
   city_page_url?: string
   technicien?: SeoTechnicien
   /** Graphe JSON-LD schema.org injecté dans la page publiée. */
