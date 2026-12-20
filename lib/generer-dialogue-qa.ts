@@ -122,8 +122,9 @@ export function fusionnerFaqPublication(
   max = 5,
 ): { question: string; reponse: string }[] {
   const out: { question: string; reponse: string }[] = []
-  // Échanges du dialogue d'abord : ils portent sur CE chantier, la FAQ SEO est plus générique.
-  const candidates = [...(dialogue ? dialogueQaToFaqPairs(dialogue) : []), ...faq]
+  // FAQ technique d'abord (questions courtes et rédigées) ; les échanges du
+  // dialogue ne complètent que s'ils apportent une question nouvelle.
+  const candidates = [...faq, ...(dialogue ? dialogueQaToFaqPairs(dialogue) : [])]
   for (const c of candidates) {
     const q = c.question?.trim()
     const r = c.reponse?.trim()

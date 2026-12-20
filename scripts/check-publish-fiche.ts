@@ -91,6 +91,8 @@ assert.equal(leg, "Avant : accumulation de lingettes — Débouchage canalisatio
 assert.equal(out.canonical_url, "https://lestechniciensdudebouchage.fr/nos-realisations/canalisation-bouchee-lingettes-toulon")
 const faqPage = graph.find((n) => n["@type"] === "FAQPage") as { mainEntity: unknown[] }
 assert.equal(faqPage.mainEntity.length, faqQ.length)
+// Objet du rapport qui décrit la méthode → pas un symptôme
+assert.equal(classerResumeIntervention({ probleme: "Intervention du 20 décembre 2026" }, { objet: "Débouchage d'une canalisation depuis le siphon" })?.probleme, undefined)
 // Cause inconnue → case vide plutôt que fausse
 assert.equal(classerResumeIntervention({ cause: "Hydrocurage haute pression" }, { diagnostic: "Bouchon dans le collecteur" })?.cause, undefined)
 

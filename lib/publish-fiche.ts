@@ -87,7 +87,10 @@ export function classerResumeIntervention(
   const r = rapport || {}
 
   if (out.probleme && looksLikeDateOnly(out.probleme)) delete out.probleme
-  if (!out.probleme && typeof r.objet === "string" && r.objet.trim() && !looksLikeDateOnly(r.objet)) {
+  if (
+    !out.probleme && typeof r.objet === "string" && r.objet.trim()
+    && !looksLikeDateOnly(r.objet) && !looksLikeMethod(r.objet)
+  ) {
     out.probleme = r.objet.trim()
   }
 
