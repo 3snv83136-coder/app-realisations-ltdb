@@ -136,9 +136,10 @@ export function AccueilVue({ stats, erreur, prenom, isDemo, maintenant = new Dat
             <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-[30px]">
               {prenom ? `Bonjour ${prenom.charAt(0).toUpperCase()}${prenom.slice(1)}` : 'Bonjour'}
             </h1>
+            <p className="mt-1 text-sm font-medium text-[#e07b5f] sm:text-base">Aujourd&apos;hui ne reviendra jamais, fonce !</p>
           </div>
           <div className="flex gap-2">
-            <Link href="/nouveau" className="flex h-11 flex-1 items-center justify-center rounded-xl bg-[#e07b5f] px-4 text-sm font-semibold transition hover:brightness-110 sm:flex-none sm:text-[15px]">+ Fiche<span className="hidden sm:inline">&nbsp;intervention</span></Link>
+            <Link href="/planning" className="flex h-11 flex-1 items-center justify-center rounded-xl bg-[#e07b5f] px-4 text-sm font-semibold transition hover:brightness-110 sm:flex-none sm:text-[15px]">Planning</Link>
             <Link href="/facture/nouvelle" className="flex h-11 items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] px-4 text-sm font-semibold transition hover:bg-white/[0.1] sm:text-[15px]">+ Facture</Link>
             <Link href="/devis" className="flex h-11 items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] px-4 text-sm font-semibold transition hover:bg-white/[0.1] sm:text-[15px]">+ Devis</Link>
           </div>
