@@ -25,8 +25,10 @@ import {
   buildPhotoFilename,
   buildPhotoLegende,
   buildPhotoNomBase,
+  photoDetailFromResume,
   roleFromCategory,
 } from "@/lib/photo-seo-name"
+import { classerResumeIntervention } from "@/lib/publish-fiche"
 import {
   applyPrixToDialogue,
   applyPrixToSeo,
@@ -136,6 +138,7 @@ export async function POST(req: NextRequest) {
   let technicienPhotoUrl: string | null = null
   let technicienAnnees: number | null = null
   let technicienTitre: string | null = null
+  let technicienProfilUrl: string | null = null
   if (interv.technicien_id) {
     const { data: t } = await sb
       .from('techniciens')
@@ -146,6 +149,19 @@ export async function POST(req: NextRequest) {
     technicienPhotoUrl = t?.photo_url || null
     technicienAnnees = t?.annees_experience ?? null
     technicienTitre = t?.titre_metier || null
+    // Fiche professionnelle : colonne ajoutée par la migration 043, lue à part
+    // pour ne pas casser la publication si la migration n'est pas encore passée.
+    try {
+      const { data: tp, error: tpErr } = await sb
+        .from('techniciens')
+        .select('profil_url')
+        .eq('id', interv.technicien_id)
+        .maybeSingle()
+      if (tpErr) console.warn('[publish/from-intervention] profil_url', tpErr.message)
+      else technicienProfilUrl = (tp as { profil_url?: string | null } | null)?.profil_url?.trim() || null
+    } catch (e) {
+      console.warn('[publish/from-intervention] profil_url', e)
+    }
   }
 
   // Localisation effective (fallback sur la fiche client quand l'intervention
@@ -194,6 +210,14 @@ export async function POST(req: NextRequest) {
     return `${transformed}${sep}width=1280&quality=70`
   }
 
+  // Résumé classé (symptôme / cause / méthode / résultat) : sert aux légendes photos.
+  const resumeClasse = classerResumeIntervention(
+    (seo as SeoData).resume_intervention || null,
+    interv.rapport_json as Partial<RapportData>,
+  )
+  const isGenericLegende = (l: string) =>
+    /^(?:photo\s*\d*|avant|après|apres|pendant|caméra|camera)(?:\s+(?:l'|d'|de l')?intervention)?$/i.test(l.trim())
+
   const photosLegendes: string[] = Array.isArray(interv.photos_legendes) ? interv.photos_legendes : []
   const photosCategories: string[] = Array.isArray(interv.photos_categories) ? interv.photos_categories : []
 
@@ -215,9 +239,9 @@ export async function POST(req: NextRequest) {
         const role = roleFromCategory(meta.categorie, i)
         const filename = buildPhotoFilename({ ...photoOpts, role, index: i, ext: '.jpg' })
         const legende =
-          meta.legende && !/^photo\s*\d+$/i.test(meta.legende.trim())
+          meta.legende && !isGenericLegende(meta.legende)
             ? meta.legende
-            : buildPhotoLegende({ ...photoOpts, role, index: i })
+            : buildPhotoLegende({ ...photoOpts, role, index: i, detail: photoDetailFromResume(role, resumeClasse) })
         return {
           blob,
           filename,
@@ -306,6 +330,7 @@ export async function POST(req: NextRequest) {
     technicienNom: technicienNom || null,
     technicienTitre: technicienTitre,
     technicienPhotoUrl: publishImageUrlForSite(technicienPhotoUrl),
+    technicienProfilUrl,
     telephone: await getTelPrincipal(),
     photos: validPhotos.map((p) => ({
       url: p.url,
@@ -329,8 +354,11 @@ export async function POST(req: NextRequest) {
           photoUrl: publishImageUrlForSite(technicienPhotoUrl),
           anneesExperience: technicienAnnees,
           titreMetier: technicienTitre,
+          profilUrl: technicienProfilUrl,
         }
       : null,
+    // Montant réel uniquement (intervention / facture), jamais le catalogue.
+    prixFactureTtc: prix?.intervention ?? null,
   })
 
   const rawTitle =
@@ -373,7 +401,13 @@ export async function POST(req: NextRequest) {
   fd.append('is_published', 'true')
   fd.append('transcription', interv.transcription || '')
   fd.append('rapport_json', JSON.stringify(interv.rapport_json))
-  fd.append('seo_json', JSON.stringify(seoForPublish))
+  // dialogue_qa n'est pas envoyé : ses échanges sont déjà dans la FAQ unique,
+  // le site ne doit pas les afficher une seconde fois sous forme de dialogue.
+  const { dialogue_qa: _dialogueQa, ...seoForSite } = seoForPublish
+  void _dialogueQa
+  fd.append('seo_json', JSON.stringify(seoForSite))
+  if (typeof seoForPublish.canonical_url === 'string') fd.append('canonical_url', seoForPublish.canonical_url)
+  if (typeof seoForPublish.prix_facture_ttc === 'number') fd.append('prix_facture_ttc', String(seoForPublish.prix_facture_ttc))
   fd.append('client_nom', clientNom)
   fd.append('client_email', clientEmail)
   fd.append('client_adresse', `${adresse} ${codePostal} ${ville}`.trim())

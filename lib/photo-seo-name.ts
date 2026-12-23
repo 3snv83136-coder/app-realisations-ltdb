@@ -47,6 +47,12 @@ export function buildPhotoLegende(opts: {
   date?: string | null
   role: PhotoSeoRole
   index?: number
+  /**
+   * Ce que montre réellement la photo, tiré du rapport (ex. « canalisation
+   * obstruée par des lingettes », « écoulement rétabli »). Rend la légende
+   * propre à ce chantier au lieu d'un simple « Avant / Après ».
+   */
+  detail?: string | null
 }): string {
   const type = (opts.typeIntervention || "Intervention").trim()
   const ville = (opts.ville || "").trim()
@@ -62,6 +68,11 @@ export function buildPhotoLegende(opts: {
     : ""
   const lieu = ville ? ` à ${ville}` : ""
   const datePart = dateFr ? ` · ${dateFr}` : ""
+  const detail = (opts.detail || "").replace(/\s+/g, " ").trim().replace(/[.!]+$/, "")
+  if (detail) {
+    const d = detail.length > 90 ? detail.slice(0, 90).replace(/\s+\S*$/, "") : detail
+    return `${roleLabel} : ${d.charAt(0).toLowerCase()}${d.slice(1)} — ${type}${lieu}${datePart}`
+  }
   return `${type}${lieu} — ${roleLabel}${datePart}`
 }
 
@@ -107,4 +118,16 @@ export function roleFromCategory(cat?: string | null, index = 0): PhotoSeoRole {
   if (index === 0) return "avant"
   if (index === 1) return "apres"
   return "autre"
+}
+
+/** Détail spécifique d'une photo selon son rôle, à partir du résumé classé. */
+export function photoDetailFromResume(
+  role: PhotoSeoRole,
+  resume: { probleme?: string; cause?: string; solution?: string; resultat?: string } | null | undefined,
+): string | null {
+  if (!resume) return null
+  if (role === "avant") return resume.cause || resume.probleme || null
+  if (role === "apres") return resume.resultat || null
+  if (role === "pendant") return resume.solution || null
+  return null
 }

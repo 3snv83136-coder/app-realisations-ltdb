@@ -92,6 +92,50 @@ export function dialogueQaToFaqPairs(dialogue: DialogueQa): { question: string; 
   return pairs
 }
 
+function questionTokens(q: string): Set<string> {
+  const STOP = new Set(["le", "la", "les", "de", "des", "du", "un", "une", "et", "est", "ce", "que", "qui", "il", "on", "a", "à", "en", "pour", "pas", "ne", "mon", "ma", "mes", "vous", "nous", "je", "se", "ça", "ca"])
+  return new Set(
+    q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, " ").split(" ")
+      .filter((w) => w.length > 2 && !STOP.has(w)),
+  )
+}
+
+/** Deux questions qui demandent la même chose (recouvrement de mots ≥ 60 %). */
+export function questionsSimilaires(a: string, b: string): boolean {
+  const ta = questionTokens(a)
+  const tb = questionTokens(b)
+  if (ta.size === 0 || tb.size === 0) return a.trim().toLowerCase() === b.trim().toLowerCase()
+  let inter = 0
+  ta.forEach((w) => { if (tb.has(w)) inter++ })
+  return inter / Math.min(ta.size, tb.size) >= 0.6
+}
+
+/**
+ * FAQ unique pour la page : FAQ SEO + échanges du dialogue, sans doublon,
+ * limitée à `max` questions. Le dialogue étant reconstitué par l'IA, il n'est
+ * plus affiché comme une conversation réelle mais comme une FAQ technique.
+ */
+export function fusionnerFaqPublication(
+  faq: { question: string; reponse: string }[],
+  dialogue: DialogueQa | null,
+  max = 5,
+): { question: string; reponse: string }[] {
+  const out: { question: string; reponse: string }[] = []
+  // FAQ technique d'abord (questions courtes et rédigées) ; les échanges du
+  // dialogue ne complètent que s'ils apportent une question nouvelle.
+  const candidates = [...faq, ...(dialogue ? dialogueQaToFaqPairs(dialogue) : [])]
+  for (const c of candidates) {
+    const q = c.question?.trim()
+    const r = c.reponse?.trim()
+    if (!q || !r) continue
+    if (out.some((o) => questionsSimilaires(o.question, q))) continue
+    out.push({ question: q, reponse: r })
+    if (out.length >= max) break
+  }
+  return out
+}
+
 function stripJsonFences(raw: string): string {
   let s = raw.trim()
   if (s.startsWith("```")) {

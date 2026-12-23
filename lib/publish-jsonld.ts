@@ -19,6 +19,7 @@ export function buildPublishJsonLd(opts: {
   technicienNom?: string | null
   technicienTitre?: string | null
   technicienPhotoUrl?: string | null
+  technicienProfilUrl?: string | null
   faq: { question: string; reponse: string }[]
   photos?: PhotoForJsonLd[]
   /** Parametre.TEL_PRINCIPAL (lu par l'appelant). */
@@ -123,6 +124,10 @@ export function buildPublishJsonLd(opts: {
               ...(opts.technicienPhotoUrl
                 ? { image: opts.technicienPhotoUrl }
                 : {}),
+              ...(opts.technicienProfilUrl?.trim()
+                ? { url: opts.technicienProfilUrl.trim(), sameAs: [opts.technicienProfilUrl.trim()] }
+                : {}),
+              worksFor: { "@id": `${SITE}/#business` },
             }
           : { "@type": "Organization", name: "Les Techniciens du Débouchage" },
         publisher: { "@id": `${SITE}/#business` },

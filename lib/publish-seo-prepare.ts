@@ -11,7 +11,7 @@ import {
   truncatePublishField,
 } from "@/lib/publish-seo-text"
 import { formatTechnicienNom } from "@/lib/technicien-nom"
-import { dialogueQaToFaqPairs, normalizeDialogueQa } from "@/lib/generer-dialogue-qa"
+import { fusionnerFaqPublication, normalizeDialogueQa } from "@/lib/generer-dialogue-qa"
 import type { SeoData } from "@/lib/types-documents"
 
 export { truncatePublishField } from "@/lib/publish-seo-text"
@@ -27,6 +27,8 @@ export function prepareSeoForPublish(opts: {
   technicienNom?: string | null
   technicienTitre?: string | null
   technicienPhotoUrl?: string | null
+  /** URL de la fiche professionnelle publique du technicien (techniciens.profil_url). */
+  technicienProfilUrl?: string | null
   photos?: { url: string; legende?: string; alt?: string }[]
   /** Parametre.TEL_PRINCIPAL */
   telephone?: string | null
@@ -81,15 +83,9 @@ export function prepareSeoForPublish(opts: {
 
   const dialogue = normalizeDialogueQa(seo.dialogue_qa)
   if (dialogue) seo.dialogue_qa = dialogue
-  const dialogueFaq = dialogue ? dialogueQaToFaqPairs(dialogue) : []
-  const faqMerged = [...faq]
-  const seenQ = new Set(faq.map((f) => f.question.trim().toLowerCase()))
-  for (const p of dialogueFaq) {
-    const key = p.question.trim().toLowerCase()
-    if (!key || seenQ.has(key)) continue
-    seenQ.add(key)
-    faqMerged.push(p)
-  }
+  // Une seule FAQ (3 à 5 questions, sans doublon) : c'est elle qui est affichée
+  // ET déclarée en FAQPage — contenu visible = données structurées.
+  const faqMerged = fusionnerFaqPublication(faq, dialogue, 5)
   seo.faq = faqMerged
 
   const pageUrl = `https://lestechniciensdudebouchage.fr/nos-realisations/${opts.publishSlug}`
@@ -101,12 +97,14 @@ export function prepareSeoForPublish(opts: {
   seo.resume_rich_snippet = resumeSnippet
   seo.slug = opts.publishSlug
   seo.page_url = pageUrl
+  seo.canonical_url = pageUrl
   seo.city_page_url = buildCityPageUrl(opts.ville, opts.codePostal)
   if (technicienNom) {
     seo.technicien = {
       nom: technicienNom,
       titre_metier: opts.technicienTitre || null,
       photo_url: opts.technicienPhotoUrl || null,
+      profil_url: opts.technicienProfilUrl || null,
     }
   }
   seo.jsonld = buildPublishJsonLd({
@@ -123,6 +121,7 @@ export function prepareSeoForPublish(opts: {
     technicienNom: technicienNom || null,
     technicienTitre: opts.technicienTitre,
     technicienPhotoUrl: opts.technicienPhotoUrl,
+    technicienProfilUrl: opts.technicienProfilUrl,
     faq: faqMerged,
     photos: opts.photos,
     telephone: opts.telephone,

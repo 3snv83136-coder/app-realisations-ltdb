@@ -81,9 +81,35 @@ export function finalizeMetaTitle(raw: string): string {
   return truncatePublishField(t, 60, { ellipsis: false })
 }
 
-/** H1 visible : phrase fermée, sans ellipsis, limite Django ~95. */
-export function finalizeTitreH1(raw: string): string {
-  let t = stripBrandSuffix(raw)
+/** Mots qui ne peuvent pas terminer un titre (« … depuis », « … à », « … pour »). */
+const H1_DANGLING_RE =
+  /\s+(?:depuis|de|des|du|d'|à|a|au|aux|pour|par|avec|sans|sur|sous|dans|en|et|ou|le|la|les|l'|un|une|son|sa|ses|leur|chez|après|avant|grâce|suite|lors|via)$/i
+
+/** Longueur max du H1 : au-delà, certains thèmes et lecteurs le tronquent visuellement. */
+export const H1_MAX = 90
+
+/**
+ * H1 visible : phrase fermée, sans ellipsis ni mot suspendu.
+ * Si le titre est trop long, on coupe d'abord sur une articulation
+ * (« : », « — », « , ») avant de couper au mot.
+ */
+export function finalizeTitreH1(raw: string, max = H1_MAX): string {
+  let t = stripBrandSuffix(raw).replace(/\s+/g, " ").trim()
   t = t.replace(/\.{2,}$|…$/, "").trimEnd()
-  return truncatePublishField(t, 95, { ellipsis: false })
+  if (t.length > max) {
+    const window = t.slice(0, max + 1)
+    const seps = [" : ", " — ", " – ", " - ", ", ", " ("]
+    let cut = -1
+    for (const sep of seps) {
+      const i = window.lastIndexOf(sep)
+      if (i >= Math.floor(max * 0.5) && i > cut) cut = i
+    }
+    t = cut > 0 ? t.slice(0, cut) : truncatePublishField(t, max, { ellipsis: false })
+  }
+  for (let i = 0; i < 4; i++) {
+    const next = t.replace(H1_DANGLING_RE, "").replace(/[:,;—–\-(]\s*$/, "").trimEnd()
+    if (next === t) break
+    t = next
+  }
+  return t
 }

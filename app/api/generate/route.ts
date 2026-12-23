@@ -371,7 +371,7 @@ Les 4 champs "meta_title", "titre_h1", "meta_description" et "resume_rich_snippe
   ❌ Terminer par "..." ou "…"
   ❌ Suffixe marque LTDB
 
-- Titre H1 (champ "titre_h1") : 55-90 caractères. PHRASE DÉCLARATIVE COMPLÈTE, FERMÉE (jamais de "...").
+- Titre H1 (champ "titre_h1") : 55-85 caractères (au-delà il est coupé). PHRASE DÉCLARATIVE COMPLÈTE, FERMÉE (jamais de "...").
   Construction obligatoire : action concrète + élément distinctif tiré de la dictée + ${ville}.
   ✅ "Inspection caméra à Les Adrets-de-l'Estérel : recherche de regard enterré après blocage"
   ✅ "Hydrocurage d'un regard extérieur à ${ville} : racines retirées, évacuation rétablie"
@@ -399,7 +399,7 @@ Les 4 champs "meta_title", "titre_h1", "meta_description" et "resume_rich_snippe
 - Conteneurs HTML à utiliser : <section class=\\"content-block\\">, <div class=\\"info-box\\"> (pour un point-clé ou conseil), <div class=\\"checklist-box\\"> (pour une liste d'étapes).
 - MAILLAGE INTERNE : ≥ 3 liens vers les SERVICES + ≥ 2 liens vers la page ville (${cityUrl}) + 1 lien vers la page Var. Les liens doivent apparaître naturellement dans une phrase, pas collés en fin de paragraphe comme une liste SEO.
 - Prix : TOUJOURS le montant réel via {PRIX_INTERVENTION} (jamais 250 inventé). Placeholders {PRIX_MIN}/{PRIX_MAX} seulement pour une fourchette catalogue secondaire.
-- FAQ : 6 questions que de VRAIS clients se posent à ${ville} (longue traîne). Réponses courtes, honnêtes, sans langue de bois. Pas de "contactez-nous vite !" en fin de réponse.
+- FAQ : 3 à 5 questions que de VRAIS clients se posent à ${ville} (longue traîne), toutes DIFFÉRENTES entre elles et absentes des <h2> de "contenu_principal". Réponses courtes, honnêtes, sans langue de bois. Pas de "contactez-nous vite !" en fin de réponse.
 - 8-12 mots-clés longue traîne, vrais termes de recherche humains.
 - GEO / citabilité IA : phrases courtes, vérifiables, ancrage local précis, style factuel.
 
@@ -414,7 +414,13 @@ Inversement : si la dictée dit que la caméra A ÉTÉ passée et a montré les 
 🧑 E-E-A-T — TECHNICIEN ET EXPERTISE LOCALE
 ${techNom ? `- Mets en avant ${techNom} comme auteur de l'intervention (prénom/nom, pas seulement l'entreprise).` : '- Si le technicien n\'est pas nommé, utilise "notre technicien" sans inventer de prénom.'}
 - "expertise_locale" : 1-2 phrases au style "Lors de nos interventions à ${ville}, nous rencontrons régulièrement…" avec une cause fréquente observée sur le terrain (racines, graisse, calcaire…). INTERDIT les statistiques locales non vérifiables ("beaucoup de propriétés sont bordées de pins", "80 % des maisons…"). Préfère une observation professionnelle concrète.
-- "resume_intervention" : résumé structuré digeste pour moteurs IA (lieu, problème, cause, solution, durée, résultat). Chaque champ = 1 phrase courte max.
+- "resume_intervention" : fiche structurée affichée en haut de page. Chaque champ = 1 phrase courte max, et CHAQUE INFORMATION DANS SA CASE :
+  • "probleme" = le SYMPTÔME constaté par le client (ex. « WC et évier qui ne s'évacuent plus »). JAMAIS une date, JAMAIS « intervention du … ».
+  • "cause" = l'ORIGINE du bouchon (ex. « Accumulation de lingettes dans la canalisation »). JAMAIS la méthode ni le matériel. Cause inconnue → chaîne vide.
+  • "solution" = la MÉTHODE employée (point d'accès, matériel).
+  • "resultat" = l'état constaté à la fin (ex. « Écoulement rétabli, contrôlé devant le client »).
+- ANTI-RÉPÉTITION : la fiche (prix, lieu, symptôme, cause, méthode, résultat), les données techniques, le bloc technicien et la FAQ sont générés à part. Dans "contenu_principal", n'écris PAS de section « Résumé », « Fiche technique », « Compte rendu » ou « Questions fréquentes », et ne recopie pas les phrases de "resume_intervention" : chaque fait n'apparaît qu'une fois dans la page.
+- DONNÉES TECHNIQUES : cite le diamètre, la longueur traitée, la durée et le point d'accès UNIQUEMENT s'ils figurent dans la dictée. Jamais de valeur estimée ou inventée.
 - Le "contenu_principal" doit contenir des détails UNIQUES à CE chantier (symptômes, accès, particularités). Évite de répéter mot pour mot les blocs génériques services/assurances/villes — garde le maillage interne mais avec des formulations différentes à chaque page.
 
 Réponds UNIQUEMENT avec ce JSON (sans markdown, sans backticks).
@@ -452,7 +458,7 @@ sont placés avant pour ne jamais être perdus si la réponse est longue.
     {"label":"...","url":"${SITE}/debouchage/..."},
     {"label":"...","url":"${SITE}/debouchage/..."}
   ],
-  "contenu_principal": "<section class=\\"content-block\\"><h2>Question d'intention 1 ?</h2><p>Réponse directe…</p><p>Ce qu'on a constaté…</p></section><section class=\\"content-block\\"><h2>Contexte de l'intervention</h2><p>...</p></section><section class=\\"content-block\\"><h2>Diagnostic technique</h2><p>...<a href=\\"${SITE}/debouchage/...\\">lien</a>...</p><div class=\\"info-box\\"><strong>Point clé :</strong> ...</div></section><section class=\\"content-block\\"><h2>Travaux réalisés</h2><h3>Étape 1 — ...</h3><p>...</p><div class=\\"checklist-box\\"><ul><li>...</li></ul></div></section><section class=\\"content-block\\"><h2>Recommandations</h2><p>...</p></section>"
+  "contenu_principal": "<section class=\\"content-block\\"><h2>Question d'intention 1 ?</h2><p>Réponse directe…</p><p>Ce qu'on a constaté…</p></section><section class=\\"content-block\\"><h2>Contexte de l'intervention</h2><p>...</p></section><section class=\\"content-block\\"><h2>Diagnostic du problème</h2><p>...<a href=\\"${SITE}/debouchage/...\\">lien</a>...</p><div class=\\"info-box\\"><strong>Point clé :</strong> ...</div></section><section class=\\"content-block\\"><h2>Méthode de débouchage</h2><h3>Étape 1 — ...</h3><p>...</p><div class=\\"checklist-box\\"><ul><li>...</li></ul></div></section><section class=\\"content-block\\"><h2>Conseils du technicien</h2><p>...</p></section>"
 }`
 
   // ===== Exécution parallèle =====
