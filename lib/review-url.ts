@@ -32,13 +32,23 @@ export const SMS_REVIEW_LINK =
   process.env.SMS_REVIEW_URL?.trim()
   || "https://lestechniciensdudebouchage.fr/avis"
 
+/** Adresse publique de l'application (redirections courtes). */
+const APP_PUBLIC_URL = (
+  process.env.NEXT_PUBLIC_APP_URL?.trim()
+  || process.env.NEXTAUTH_URL?.trim()
+  || "https://app-realisations-ltdb.vercel.app"
+).replace(/\/+$/, "")
+
 /**
- * Lien SMS Pages Jaunes — URL contribution directe (fiable hors auth app).
- * Optionnel : SMS_PAGES_JAUNES_URL=https://app-realisations-ltdb.vercel.app/avis-pj
+ * Lien Pages Jaunes diffusé aux clients (SMS, mails, partage) : redirection
+ * publique courte /avis-pj. Le lien de sollicitation complet contient des
+ * paramètres du compte (dont l'adresse e-mail) : il ne doit jamais
+ * apparaître tel quel dans un message.
+ * Surchargeable : SMS_PAGES_JAUNES_URL.
  */
 export const SMS_PAGES_JAUNES_LINK =
   process.env.SMS_PAGES_JAUNES_URL?.trim()
-  || PAGES_JAUNES_REVIEW_URL
+  || `${APP_PUBLIC_URL}/avis-pj`
 
 /**
  * SMS relance avis Google + Pages Jaunes.
