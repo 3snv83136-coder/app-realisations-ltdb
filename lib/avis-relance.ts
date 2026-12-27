@@ -2,6 +2,7 @@ import crypto from "crypto"
 import type { Resend } from "resend"
 import { escapeHtml } from "@/lib/email-utils"
 import { PAGES_JAUNES_REVIEW_URL } from "@/lib/review-url"
+import { blocEmailPartageProches } from "@/lib/avis-partage-client"
 import { getSupabaseOrNull } from "@/lib/supabase"
 import { buildReviewOnlySmsText } from "@/lib/review-url"
 import { isSmsConfigured, sendSms } from "@/lib/sms-provider"
@@ -168,6 +169,7 @@ export function buildEmailRelanceAvisHtml(opts: {
   </table>
 
   <p style="margin:0 0 6px;text-align:center;font-size:13px;line-height:1.5;color:#64748b;">Les deux nous aident. Si vous n'en laissez qu'un, l'autre manque.</p>
+  ${blocEmailPartageProches()}
 </td>
 </tr>
 

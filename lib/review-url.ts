@@ -1,3 +1,4 @@
+import { LIGNES_SMS_PARTAGE } from "@/lib/avis-partage-client"
 import { getSupabaseOrNull } from "@/lib/supabase"
 
 const FALLBACK_REVIEW_URL =
@@ -65,6 +66,8 @@ export function buildReviewOnlySmsText(opts: {
     "",
     "📒 Pages Jaunes (même geste, merci) :",
     SMS_PAGES_JAUNES_LINK,
+    "",
+    ...LIGNES_SMS_PARTAGE,
     "",
     "Merci pour votre confiance.",
   ].join("\n")
