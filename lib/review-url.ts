@@ -33,9 +33,11 @@ export const SMS_REVIEW_LINK =
   || "https://lestechniciensdudebouchage.fr/avis"
 
 /** Adresse publique de l'application (redirections courtes). */
+// Volontairement indépendant de NEXTAUTH_URL / NEXT_PUBLIC_APP_URL : ces
+// variables peuvent viser une autre adresse (ancien projet), et un lien envoyé
+// par SMS doit toujours ouvrir l'application de production.
 export const APP_PUBLIC_URL = (
-  process.env.NEXT_PUBLIC_APP_URL?.trim()
-  || process.env.NEXTAUTH_URL?.trim()
+  process.env.APP_PUBLIC_URL?.trim()
   || "https://app-realisations-ltdb.vercel.app"
 ).replace(/\/+$/, "")
 
