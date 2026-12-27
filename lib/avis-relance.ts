@@ -1,7 +1,7 @@
 import crypto from "crypto"
 import type { Resend } from "resend"
 import { escapeHtml } from "@/lib/email-utils"
-import { PAGES_JAUNES_REVIEW_URL } from "@/lib/review-url"
+import { SMS_PAGES_JAUNES_LINK } from "@/lib/review-url"
 import { blocEmailPartageProches } from "@/lib/avis-partage-client"
 import { getSupabaseOrNull } from "@/lib/supabase"
 import { buildReviewOnlySmsText } from "@/lib/review-url"
@@ -89,7 +89,7 @@ export function buildEmailRelanceAvisHtml(opts: {
   const su = opts.stopUrl ? encodeURI(opts.stopUrl) : ""
   const tel = escapeHtml(opts.tel)
   const copy = relanceCopy(opts.jour, vEsc)
-  const pj = encodeURI(PAGES_JAUNES_REVIEW_URL)
+  const pj = encodeURI(SMS_PAGES_JAUNES_LINK)
   const stepLabel =
     opts.jour === 1 ? "Relance 1/3" : opts.jour === 4 ? "Relance 2/3" : "Dernière relance"
 
