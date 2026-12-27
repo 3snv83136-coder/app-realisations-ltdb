@@ -23,11 +23,8 @@ export default async function FicheContact() {
         <section className="overflow-hidden rounded-3xl border border-white/[0.08] bg-[#17171a] shadow-[0_20px_60px_rgba(0,0,0,0.5)]">
           <div className="h-1.5 bg-gradient-to-r from-[#e07b5f] via-[#f5c542] to-[#338ced]" />
           <div className="flex flex-col items-center px-6 pb-7 pt-8 text-center">
-            <span aria-hidden className="flex h-20 w-20 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0e3f78] to-[#1a6bb5] text-white shadow-lg">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" className="h-10 w-10">
-                <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11" /><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5" />
-              </svg>
-            </span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo-ltdb-icon.png" alt="" className="h-20 w-20 rounded-2xl shadow-lg" />
             <h1 className="mt-5 text-[22px] font-bold leading-tight tracking-tight">{NOM_COMMERCIAL}</h1>
             <p className="mt-2 text-sm text-white/65">{ACTIVITE}</p>
             <p className="mt-1 text-sm font-medium text-[#f5c542]">Intervention dans tout le {ZONE}</p>
