@@ -29,6 +29,10 @@
     {
       "path": "/api/cron/facture-sms-relances",
       "schedule": "15 * * * *"
+    },
+    {
+      "path": "/api/cron/sms-differes",
+      "schedule": "* * * * *"
     }
   ],
   "functions": {
@@ -61,6 +65,9 @@
       "maxDuration": 120
     },
     "app/api/cron/sms-avis-alerte/route.ts": {
+      "maxDuration": 60
+    },
+    "app/api/cron/sms-differes/route.ts": {
       "maxDuration": 60
     }
   }
