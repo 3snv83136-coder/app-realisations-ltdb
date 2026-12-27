@@ -3,6 +3,7 @@ import { Resend } from "resend"
 import { EMAIL_RE, escapeHtml, getResendFromEmail, getResendRecipient } from "@/lib/email-utils"
 import { getTelPrincipal } from "@/lib/parametres"
 import { getGoogleReviewUrl } from "@/lib/review-url"
+import { blocEmailPartageProches } from "@/lib/avis-partage-client"
 
 /**
  * Envoie UNIQUEMENT un email de demande d'avis Google (sans rapport en pièce jointe,
@@ -83,6 +84,7 @@ function emailReviewOnly({ clientNom, technicienNom, ville, reviewUrl, tel }: {
         <div style="text-align:center;margin:30px 0">
           <a href="${ru}" style="display:inline-block;background:#e67e22;color:#fff;padding:14px 32px;text-decoration:none;border-radius:8px;font-weight:bold;font-size:15px">⭐ Laisser un avis sur Google</a>
         </div>
+        ${blocEmailPartageProches()}
         <p style="font-size:13px;color:#666">Merci pour votre confiance,<br><strong>${tn}</strong> — Expert en assainissement<br>Les Techniciens du Débouchage</p>
       </td></tr>
       <tr><td style="background:#0e2a52;color:#a0c0ff;padding:14px;text-align:center;font-size:11px">
