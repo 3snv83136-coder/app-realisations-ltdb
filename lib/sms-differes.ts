@@ -18,7 +18,7 @@ export function buildRecommandationSmsText(opts: { clientNom?: string | null }):
   return [
     nom ? `Bonjour ${nom},` : "Bonjour,",
     "",
-    "Si un jour un proche, un voisin ou un collègue se retrouvait dans la même situation que vous, lui recommanderiez-vous nos services ?",
+    "Si un jour un proche, un voisin ou un collègue se retrouvait dans la meme situation que vous, lui recommanderiez-vous nos services ?",
     "",
     "Si oui, gardez notre fiche contact et partagez-la avec lui le moment venu.",
     "",
