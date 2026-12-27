@@ -37,11 +37,18 @@ export function buildRecommandationSmsText(opts: { clientNom?: string | null }):
  * déjà un (planifié ou envoyé) dans les 30 derniers jours.
  * N'échoue jamais : l'envoi du SMS d'avis ne doit pas dépendre de celui-ci.
  */
+/**
+ * SMS de recommandation automatique : désactivé à la demande du gérant (retour
+ * à l'envoi classique du seul SMS d'avis). Passer à true pour le réactiver.
+ */
+export const SMS_RECOMMANDATION_ACTIF = false
+
 export async function planifierSmsRecommandation(opts: {
   telephone: string
   clientNom?: string | null
   interventionId?: string | null
 }): Promise<{ planifie: boolean; raison?: string }> {
+  if (!SMS_RECOMMANDATION_ACTIF) return { planifie: false, raison: "SMS de recommandation désactivé" }
   try {
     const sb = getSupabaseOrNull()
     if (!sb) return { planifie: false, raison: "Supabase non configuré" }
