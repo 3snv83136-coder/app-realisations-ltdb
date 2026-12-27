@@ -14,6 +14,7 @@ import {
   type AvisEnvoiHistoriqueItem,
   type AvisSmsPlanItem,
 } from "@/lib/avis-relance-utils"
+import { planifierSmsRecommandation } from "@/lib/sms-differes"
 
 export {
   AVIS_RELANCE_PLAN,
@@ -579,6 +580,7 @@ export async function envoyerSmsAvisEchus(): Promise<{
         }
         sent++
         changed = true
+        await planifierSmsRecommandation({ telephone: phone, interventionId: row.id as string })
         try {
           const { markRegisteredRelanceSent, avisSmsProviderId } = await import("@/lib/relances-registry")
           await markRegisteredRelanceSent(
@@ -1109,6 +1111,7 @@ export async function envoyerAvisManuel(opts: {
   const message = buildReviewOnlySmsText({ clientNom, reviewUrl, tel })
   const sms = await sendSms({ to: phone, content: message })
   if (!sms.ok) return { ok: false, error: sms.error || "Erreur SMS" }
+  await planifierSmsRecommandation({ telephone: phone, clientNom, interventionId: opts.interventionId })
 
   plan.push({
     day: 0,

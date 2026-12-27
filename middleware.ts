@@ -33,6 +33,7 @@ const PUBLIC_PREFIXES = [
   "/api/facture/stop-reminders",
   "/api/cron/",
   "/avis-pj", // SMS avis Pages Jaunes (redirection publique)
+  "/fiche-contact", // fiche contact publique (SMS de recommandation)
   "/acces/", // lien d'accès collègue (le jeton est vérifié à la connexion)
 ]
 

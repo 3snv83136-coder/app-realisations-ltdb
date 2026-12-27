@@ -7,6 +7,7 @@ import { isSmsConfigured, sendSms } from "@/lib/sms-provider"
 import { getSupabaseOrNull, patchClient } from "@/lib/supabase"
 import { avisSmsProviderId, registerRelances } from "@/lib/relances-registry"
 import { getBrevoSender, toBrevoRecipient } from "@/lib/sms-brevo"
+import { planifierSmsRecommandation } from "@/lib/sms-differes"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 30
@@ -71,6 +72,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!r.ok) {
     return NextResponse.json({ error: r.error }, { status: 500 })
   }
+  // SMS de recommandation (fiche contact) 10 min plus tard — sans effet sur cet envoi
+  await planifierSmsRecommandation({ telephone: clientPhone, clientNom: body.clientNom, interventionId })
 
   const nowIso = new Date().toISOString()
   const recipient = toBrevoRecipient(clientPhone) || e164

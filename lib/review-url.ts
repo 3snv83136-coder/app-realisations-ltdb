@@ -33,7 +33,7 @@ export const SMS_REVIEW_LINK =
   || "https://lestechniciensdudebouchage.fr/avis"
 
 /** Adresse publique de l'application (redirections courtes). */
-const APP_PUBLIC_URL = (
+export const APP_PUBLIC_URL = (
   process.env.NEXT_PUBLIC_APP_URL?.trim()
   || process.env.NEXTAUTH_URL?.trim()
   || "https://app-realisations-ltdb.vercel.app"
