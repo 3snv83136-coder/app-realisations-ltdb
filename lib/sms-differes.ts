@@ -10,22 +10,24 @@ const FENETRE_ANTI_DOUBLON_JOURS = 30
 const MAX_TENTATIVES = 3
 
 /**
- * SMS de recommandation : le client satisfait transfère notre fiche contact
- * à ses proches. Texte sans émoji ni « ê/ç » pour rester en encodage SMS
- * standard (2 SMS facturés au lieu de 4+).
+ * SMS de recommandation : le client satisfait garde notre fiche contact et
+ * la partage à un proche le moment venu (texte validé par le gérant).
  */
 export function buildRecommandationSmsText(opts: { clientNom?: string | null }): string {
   const nom = (opts.clientNom || "").trim()
   return [
     nom ? `Bonjour ${nom},` : "Bonjour,",
     "",
-    "Vous avez été satisfait de notre intervention ?",
-    "Un proche, un voisin ou un collègue pourrait avoir besoin de nous un jour.",
+    "Si un jour un proche, un voisin ou un collègue se retrouvait dans la même situation que vous, lui recommanderiez-vous nos services ?",
     "",
-    "Transférez-lui notre fiche contact :",
+    "Si oui, gardez notre fiche contact et partagez-la avec lui le moment venu.",
+    "",
     FICHE_CONTACT_URL,
     "",
-    "Merci pour votre recommandation !",
+    "Votre recommandation est notre plus belle récompense.",
+    "",
+    "Merci pour votre confiance !",
+    "",
     "Les Techniciens du Débouchage",
   ].join("\n")
 }
