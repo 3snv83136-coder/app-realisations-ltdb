@@ -507,22 +507,65 @@ type RecetteLite = {
   agence: string | null
 }
 
-type MonthBar = {
+type Bucket = {
   key: string
   label: string
+  /** Libellé complet pour le tableau (ex. « lun. 28 déc. », « Sem. 52 · 21–27 déc. »). */
+  labelLong: string
   emis: number
   encaisse: number
   count: number
 }
 
+type VueCa = 'jour' | 'semaine' | 'mois'
+
+const VUES_CA: { key: VueCa; label: string }[] = [
+  { key: 'jour', label: 'Par jour' },
+  { key: 'semaine', label: 'Par semaine' },
+  { key: 'mois', label: 'Par mois' },
+]
+
+const MOIS_LONGS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+const JOURS_COURTS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.']
+
+/** Date locale depuis « AAAA-MM-JJ » (sans décalage de fuseau). */
+function parseYmd(v: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || '')
+  if (!m) return null
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+}
+
+/** Lundi de la semaine de `d`. */
+function lundiDe(d: Date): Date {
+  const r = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+  r.setDate(r.getDate() - ((r.getDay() + 6) % 7))
+  return r
+}
+
+/** Numéro de semaine ISO 8601. */
+function semaineIso(d: Date): number {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
+  const jour = t.getUTCDay() || 7
+  t.setUTCDate(t.getUTCDate() + 4 - jour)
+  const debutAnnee = new Date(Date.UTC(t.getUTCFullYear(), 0, 1))
+  return Math.ceil(((t.getTime() - debutAnnee.getTime()) / 86_400_000 + 1) / 7)
+}
+
+function jourCourt(d: Date): string {
+  return `${d.getDate()} ${MOIS_COURTS[d.getMonth()]}`
+}
+
 function CaMensuelPanel({ agenceFiltre }: { agenceFiltre: string }) {
-  const currentYear = new Date().getFullYear()
+  const now = new Date()
+  const currentYear = now.getFullYear()
   const [annee, setAnnee] = useState(currentYear)
   const [agence, setAgence] = useState(agenceFiltre)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [rows, setRows] = useState<RecetteLite[]>([])
   const [mode, setMode] = useState<'ttc' | 'ht'>('ttc')
+  const [vue, setVue] = useState<VueCa>('mois')
+  const [moisSel, setMoisSel] = useState(now.getMonth())
 
   useEffect(() => { setAgence(agenceFiltre) }, [agenceFiltre])
 
@@ -532,8 +575,9 @@ function CaMensuelPanel({ agenceFiltre }: { agenceFiltre: string }) {
       setLoading(true)
       setError('')
       try {
+        // Une semaine à cheval sur deux années : on charge aussi les derniers jours de l'année précédente.
         const params = new URLSearchParams({
-          from: `${annee}-01-01`,
+          from: `${annee - 1}-12-25`,
           to: `${annee}-12-31`,
         })
         if (agence) params.set('agence', agence)
@@ -551,33 +595,89 @@ function CaMensuelPanel({ agenceFiltre }: { agenceFiltre: string }) {
     return () => { cancelled = true }
   }, [annee, agence])
 
-  const months: MonthBar[] = useMemo(() => {
-    const base: MonthBar[] = Array.from({ length: 12 }, (_, i) => ({
-      key: `${annee}-${pad2(i + 1)}`,
-      label: MOIS_COURTS[i],
-      emis: 0,
-      encaisse: 0,
-      count: 0,
-    }))
-    const idx = (k: string) => base.findIndex(m => m.key === k)
+  /** Factures non annulées, avec date et montant selon HT/TTC. */
+  const factures = useMemo(() => {
+    const out: { date: Date; montant: number; paye: boolean }[] = []
     for (const r of rows) {
       if (r.statut === 'annule') continue
-      const k = (r.date_emission || '').slice(0, 7)
-      const i = idx(k)
-      if (i < 0) continue
-      const amount = mode === 'ht' ? (r.montant_ht || 0) : (r.montant_ttc || 0)
-      base[i].emis += amount
+      const d = parseYmd(r.date_emission)
+      if (!d) continue
+      out.push({ date: d, montant: mode === 'ht' ? (r.montant_ht || 0) : (r.montant_ttc || 0), paye: r.statut === 'paye' })
+    }
+    return out
+  }, [rows, mode])
+
+  const facturesAnnee = useMemo(() => factures.filter(f => f.date.getFullYear() === annee), [factures, annee])
+
+  const buckets: Bucket[] = useMemo(() => {
+    const base: Bucket[] = []
+    const index = new Map<string, number>()
+    const ajouter = (b: Omit<Bucket, 'emis' | 'encaisse' | 'count'>) => {
+      index.set(b.key, base.length)
+      base.push({ ...b, emis: 0, encaisse: 0, count: 0 })
+    }
+    let cle: (d: Date) => string
+    if (vue === 'mois') {
+      for (let i = 0; i < 12; i++) ajouter({ key: `m${i}`, label: MOIS_COURTS[i], labelLong: `${MOIS_LONGS[i]} ${annee}` })
+      cle = d => (d.getFullYear() === annee ? `m${d.getMonth()}` : '')
+    } else if (vue === 'jour') {
+      const nbJours = new Date(annee, moisSel + 1, 0).getDate()
+      for (let j = 1; j <= nbJours; j++) {
+        const d = new Date(annee, moisSel, j)
+        ajouter({ key: `j${j}`, label: String(j), labelLong: `${JOURS_COURTS[d.getDay()]} ${jourCourt(d)}` })
+      }
+      cle = d => (d.getFullYear() === annee && d.getMonth() === moisSel ? `j${d.getDate()}` : '')
+    } else {
+      // Semaines (lundi → dimanche) qui touchent l'année choisie
+      let lundi = lundiDe(new Date(annee, 0, 1))
+      while (lundi.getFullYear() <= annee) {
+        const dimanche = new Date(lundi.getFullYear(), lundi.getMonth(), lundi.getDate() + 6)
+        if (dimanche.getFullYear() >= annee) {
+          const n = semaineIso(lundi)
+          ajouter({ key: `s${ymd(lundi)}`, label: `S${n}`, labelLong: `Sem. ${n} · ${jourCourt(lundi)} – ${jourCourt(dimanche)}` })
+        }
+        lundi = new Date(lundi.getFullYear(), lundi.getMonth(), lundi.getDate() + 7)
+      }
+      cle = d => `s${ymd(lundiDe(d))}`
+    }
+    for (const f of factures) {
+      const i = index.get(cle(f.date))
+      if (i === undefined) continue
+      base[i].emis += f.montant
       base[i].count += 1
-      if (r.statut === 'paye') base[i].encaisse += amount
+      if (f.paye) base[i].encaisse += f.montant
     }
     return base
-  }, [rows, annee, mode])
+  }, [factures, annee, vue, moisSel])
 
-  const max = Math.max(1, ...months.map(m => Math.max(m.emis, m.encaisse)))
-  const totalEmis = months.reduce((s, m) => s + m.emis, 0)
-  const totalEncaisse = months.reduce((s, m) => s + m.encaisse, 0)
-  const totalCount = months.reduce((s, m) => s + m.count, 0)
-  const best = months.reduce((a, b) => (b.emis > a.emis ? b : a), months[0])
+  const max = Math.max(1, ...buckets.map(m => Math.max(m.emis, m.encaisse)))
+  const totalEmis = buckets.reduce((s, m) => s + m.emis, 0)
+  const totalEncaisse = buckets.reduce((s, m) => s + m.encaisse, 0)
+  const totalCount = buckets.reduce((s, m) => s + m.count, 0)
+  const best = buckets.reduce((a, b) => (b.emis > a.emis ? b : a), buckets[0])
+  const periodesActives = buckets.filter(b => b.count > 0).length
+
+  // Repères de l'année (indépendants de la vue choisie)
+  const caAnnee = facturesAnnee.reduce((s, f) => s + f.montant, 0)
+  const nbAnnee = facturesAnnee.length
+  const moyenneIntervention = nbAnnee > 0 ? caAnnee / nbAnnee : 0
+  const estAnneeEnCours = annee === currentYear
+  const aujourdHui = ymd(now)
+  const lundiCourant = ymd(lundiDe(now))
+  const caJour = factures.filter(f => ymd(f.date) === aujourdHui).reduce((s, f) => s + f.montant, 0)
+  const caSemaine = factures.filter(f => ymd(lundiDe(f.date)) === lundiCourant).reduce((s, f) => s + f.montant, 0)
+  const caMois = factures
+    .filter(f => f.date.getFullYear() === currentYear && f.date.getMonth() === now.getMonth())
+    .reduce((s, f) => s + f.montant, 0)
+  const nbJour = factures.filter(f => ymd(f.date) === aujourdHui).length
+  const nbSemaine = factures.filter(f => ymd(lundiDe(f.date)) === lundiCourant).length
+  const nbMois = factures.filter(f => f.date.getFullYear() === currentYear && f.date.getMonth() === now.getMonth()).length
+  const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
+
+  const libellePeriode = vue === 'jour' ? 'jour' : vue === 'semaine' ? 'semaine' : 'mois'
+  const titreGraphique = vue === 'jour'
+    ? `CA par jour · ${MOIS_LONGS[moisSel]} ${annee}`
+    : vue === 'semaine' ? `CA par semaine ${annee}` : `CA mensuel ${annee}`
 
   const annees = useMemo(() => {
     const ys = new Set<number>([currentYear, currentYear - 1, currentYear - 2])
@@ -621,11 +721,29 @@ function CaMensuelPanel({ agenceFiltre }: { agenceFiltre: string }) {
         </div>
       </div>
 
+      {estAnneeEnCours && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <KpiCard label={`Aujourd’hui ${mode.toUpperCase()}`} value={fmtEUR(caJour)} sub={pluriel(nbJour, 'intervention')} tone="blue" />
+          <KpiCard label={`Cette semaine ${mode.toUpperCase()}`} value={fmtEUR(caSemaine)} sub={pluriel(nbSemaine, 'intervention')} tone="blue" />
+          <KpiCard label={`Ce mois ${mode.toUpperCase()}`} value={fmtEUR(caMois)} sub={pluriel(nbMois, 'intervention')} tone="blue" />
+          <KpiCard label="Moyenne / intervention" value={fmtEUR(moyenneIntervention)} sub={`sur ${pluriel(nbAnnee, 'intervention')} en ${annee}`} tone="emerald" />
+        </div>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <KpiCard label={`CA émis ${mode.toUpperCase()}`} value={fmtEUR(totalEmis)} sub={`${totalCount} facture${totalCount > 1 ? 's' : ''}`} tone="slate" />
-        <KpiCard label={`Encaissé ${mode.toUpperCase()}`} value={fmtEUR(totalEncaisse)} sub="payées" tone="emerald" />
-        <KpiCard label="Reste à encaisser" value={fmtEUR(Math.max(0, totalEmis - totalEncaisse))} sub="émis − payé" tone="blue" />
-        <KpiCard label="Meilleur mois" value={best.emis > 0 ? best.label : '—'} sub={best.emis > 0 ? fmtEUR(best.emis) : 'aucune facture'} tone="slate" />
+        <KpiCard label={`CA émis ${mode.toUpperCase()} ${annee}`} value={fmtEUR(caAnnee)} sub={pluriel(nbAnnee, 'facture')} tone="slate" />
+        {estAnneeEnCours ? (
+          <KpiCard label={`Encaissé ${mode.toUpperCase()}`} value={fmtEUR(facturesAnnee.filter(f => f.paye).reduce((s, f) => s + f.montant, 0))} sub="payées" tone="emerald" />
+        ) : (
+          <KpiCard label="Moyenne / intervention" value={fmtEUR(moyenneIntervention)} sub={`sur ${pluriel(nbAnnee, 'intervention')}`} tone="emerald" />
+        )}
+        <KpiCard label={`Moyenne / ${libellePeriode}`} value={fmtEUR(periodesActives > 0 ? totalEmis / periodesActives : 0)} sub={`${libellePeriode} avec facture`} tone="blue" />
+        <KpiCard
+          label={vue === 'semaine' ? 'Meilleure semaine' : `Meilleur ${libellePeriode}`}
+          value={best && best.emis > 0 ? (vue === 'semaine' ? best.labelLong.split(' · ')[0] : best.labelLong) : '—'}
+          sub={best && best.emis > 0 ? (vue === 'semaine' ? `${best.labelLong.split(' · ')[1]} · ${fmtEUR(best.emis)}` : fmtEUR(best.emis)) : 'aucune facture'}
+          tone="slate"
+        />
       </div>
 
       {error && (
@@ -633,10 +751,33 @@ function CaMensuelPanel({ agenceFiltre }: { agenceFiltre: string }) {
       )}
 
       <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+        <div className="flex flex-wrap items-center gap-2 mb-4">
+          <div className="flex rounded-xl overflow-hidden border-2 border-slate-200">
+            {VUES_CA.map(v => (
+              <button
+                key={v.key}
+                type="button"
+                onClick={() => setVue(v.key)}
+                className={`px-3 py-1.5 text-xs font-bold ${vue === v.key ? 'bg-[#0e2a52] text-white' : 'bg-white text-slate-600'}`}
+              >{v.label}</button>
+            ))}
+          </div>
+          {vue === 'jour' && (
+            <select
+              value={moisSel}
+              onChange={e => setMoisSel(Number(e.target.value))}
+              className="border-2 border-slate-200 rounded-xl px-3 py-1.5 text-sm bg-white font-semibold capitalize"
+            >
+              {MOIS_LONGS.map((m, i) => <option key={m} value={i}>{m}</option>)}
+            </select>
+          )}
+        </div>
         <div className="flex flex-wrap items-end justify-between gap-2 mb-5">
           <div>
-            <h2 className="font-bold text-[#0e2a52] text-lg tracking-tight">CA mensuel {annee}</h2>
-            <p className="text-xs text-slate-500 mt-0.5">Factures non annulées · {mode.toUpperCase()}</p>
+            <h2 className="font-bold text-[#0e2a52] text-lg tracking-tight">{titreGraphique}</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Factures non annulées · {mode.toUpperCase()} · total {fmtEUR(totalEmis)} · {pluriel(totalCount, 'facture')}
+            </p>
           </div>
           <div className="flex gap-4 text-xs text-slate-500">
             <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-[#0e2a52]" />Émis</span>
@@ -649,32 +790,30 @@ function CaMensuelPanel({ agenceFiltre }: { agenceFiltre: string }) {
         ) : totalEmis === 0 ? (
           <div className="h-56 flex flex-col items-center justify-center text-slate-500 text-sm gap-2">
             <ReceiptIcon className="w-8 h-8 text-slate-300" />
-            <p>Aucune facture sur {annee}.</p>
+            <p>Aucune facture sur la période.</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <div className="min-w-[640px] flex items-end gap-2 sm:gap-3 h-64 px-1">
-              {months.map(m => {
+            <div className={`${vue === 'mois' ? 'min-w-[640px] gap-2 sm:gap-3' : vue === 'jour' ? 'min-w-[900px] gap-1' : 'min-w-[1100px] gap-0.5'} flex items-end h-64 px-1`}>
+              {buckets.map(m => {
                 const hEmis = Math.max(m.emis > 0 ? 4 : 0, Math.round((m.emis / max) * 100))
                 const hPaye = Math.max(m.encaisse > 0 ? 4 : 0, Math.round((m.encaisse / max) * 100))
                 return (
                   <div key={m.key} className="flex-1 flex flex-col items-center gap-1.5 min-w-0 group">
                     <div className="text-[10px] font-bold tabular-nums text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
-                      {m.emis > 0 ? fmtEUR(m.emis) : '—'}
+                      {m.emis > 0 ? fmtEuroCourt(m.emis) : '—'}
                     </div>
-                    <div className="w-full h-48 flex items-end justify-center gap-1">
+                    <div className="w-full h-48 flex items-end justify-center gap-px sm:gap-1" title={`${m.labelLong} · émis ${fmtEUR(m.emis)} · encaissé ${fmtEUR(m.encaisse)} · ${pluriel(m.count, 'facture')}`}>
                       <div
                         className="w-[42%] max-w-[28px] rounded-t-md bg-[#0e2a52] transition-all"
                         style={{ height: `${hEmis}%` }}
-                        title={`Émis : ${fmtEUR(m.emis)}`}
                       />
                       <div
                         className="w-[42%] max-w-[28px] rounded-t-md bg-emerald-500 transition-all"
                         style={{ height: `${hPaye}%` }}
-                        title={`Encaissé : ${fmtEUR(m.encaisse)}`}
                       />
                     </div>
-                    <div className="text-[11px] font-semibold text-slate-500 capitalize">{m.label}</div>
+                    <div className="text-[10px] sm:text-[11px] font-semibold text-slate-500 capitalize whitespace-nowrap">{m.label}</div>
                     <div className="text-[10px] tabular-nums text-slate-400">{m.count || ''}</div>
                   </div>
                 )
@@ -687,33 +826,36 @@ function CaMensuelPanel({ agenceFiltre }: { agenceFiltre: string }) {
       {!loading && totalEmis > 0 && (
         <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100">
-            <h3 className="font-bold text-[#0e2a52] text-sm">Détail par mois</h3>
+            <h3 className="font-bold text-[#0e2a52] text-sm">Détail par {libellePeriode}</h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider">
                 <tr>
-                  <th className="px-3 py-2 text-left">Mois</th>
-                  <th className="px-3 py-2 text-right">Factures</th>
+                  <th className="px-3 py-2 text-left capitalize">{libellePeriode}</th>
+                  <th className="px-3 py-2 text-right">Interventions</th>
                   <th className="px-3 py-2 text-right">Émis</th>
+                  <th className="px-3 py-2 text-right">Moyenne / interv.</th>
                   <th className="px-3 py-2 text-right">Encaissé</th>
                   <th className="px-3 py-2 text-right">Reste</th>
                 </tr>
               </thead>
               <tbody>
-                {months.map(m => (
+                {buckets.filter(m => vue === 'mois' || m.count > 0).map(m => (
                   <tr key={m.key} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-semibold capitalize text-slate-800">{m.label} {annee}</td>
+                    <td className="px-3 py-2 font-semibold capitalize text-slate-800 whitespace-nowrap">{m.labelLong}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">{m.count}</td>
                     <td className="px-3 py-2 text-right tabular-nums font-bold text-[#0e2a52]">{fmtEUR(m.emis)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">{m.count > 0 ? fmtEUR(m.emis / m.count) : '—'}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-emerald-700">{fmtEUR(m.encaisse)}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">{fmtEUR(Math.max(0, m.emis - m.encaisse))}</td>
                   </tr>
                 ))}
                 <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold">
-                  <td className="px-3 py-2.5 text-slate-800">Total {annee}</td>
+                  <td className="px-3 py-2.5 text-slate-800">Total</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{totalCount}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums text-[#0e2a52]">{fmtEUR(totalEmis)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{totalCount > 0 ? fmtEUR(totalEmis / totalCount) : '—'}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700">{fmtEUR(totalEncaisse)}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{fmtEUR(Math.max(0, totalEmis - totalEncaisse))}</td>
                 </tr>
