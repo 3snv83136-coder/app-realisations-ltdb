@@ -505,6 +505,18 @@ type RecetteLite = {
   montant_ttc: number | null
   montant_ht: number | null
   agence: string | null
+  technicien_id?: string | null
+  technicien_nom?: string | null
+}
+
+type LigneTech = {
+  key: string
+  nom: string
+  count: number
+  emis: number
+  encaisse: number
+  countMois: number
+  emisMois: number
 }
 
 type Bucket = {
@@ -597,17 +609,50 @@ function CaMensuelPanel({ agenceFiltre }: { agenceFiltre: string }) {
 
   /** Factures non annulées, avec date et montant selon HT/TTC. */
   const factures = useMemo(() => {
-    const out: { date: Date; montant: number; paye: boolean }[] = []
+    const out: { date: Date; montant: number; paye: boolean; techId: string; techNom: string }[] = []
     for (const r of rows) {
       if (r.statut === 'annule') continue
       const d = parseYmd(r.date_emission)
       if (!d) continue
-      out.push({ date: d, montant: mode === 'ht' ? (r.montant_ht || 0) : (r.montant_ttc || 0), paye: r.statut === 'paye' })
+      out.push({
+        date: d,
+        montant: mode === 'ht' ? (r.montant_ht || 0) : (r.montant_ttc || 0),
+        paye: r.statut === 'paye',
+        techId: r.technicien_id || '',
+        techNom: (r.technicien_nom || '').trim(),
+      })
     }
     return out
   }, [rows, mode])
 
   const facturesAnnee = useMemo(() => factures.filter(f => f.date.getFullYear() === annee), [factures, annee])
+
+  /** CA par technicien sur l'année (et sur le mois en cours pour l'année en cours). */
+  const parTechnicien: LigneTech[] = useMemo(() => {
+    const m = new Map<string, LigneTech>()
+    const moisCourant = new Date().getMonth()
+    for (const f of facturesAnnee) {
+      const key = f.techId || 'aucun'
+      const ligne = m.get(key) || {
+        key,
+        nom: f.techId ? (f.techNom || 'Technicien sans nom') : 'Non attribué',
+        count: 0, emis: 0, encaisse: 0, countMois: 0, emisMois: 0,
+      }
+      ligne.count += 1
+      ligne.emis += f.montant
+      if (f.paye) ligne.encaisse += f.montant
+      if (f.date.getMonth() === moisCourant) {
+        ligne.countMois += 1
+        ligne.emisMois += f.montant
+      }
+      m.set(key, ligne)
+    }
+    return Array.from(m.values()).sort((a, b) => {
+      if (a.key === 'aucun') return 1
+      if (b.key === 'aucun') return -1
+      return b.emis - a.emis
+    })
+  }, [facturesAnnee])
 
   const buckets: Bucket[] = useMemo(() => {
     const base: Bucket[] = []
@@ -822,6 +867,59 @@ function CaMensuelPanel({ agenceFiltre }: { agenceFiltre: string }) {
           </div>
         )}
       </section>
+
+      {!loading && parTechnicien.length > 0 && (
+        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-bold text-[#0e2a52] text-sm">CA par technicien · {annee}</h3>
+            <p className="text-xs text-slate-500">
+              {mode.toUpperCase()} · d’après le technicien de l’intervention facturée
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider">
+                <tr>
+                  <th className="px-3 py-2 text-left">Technicien</th>
+                  <th className="px-3 py-2 text-right">Interventions</th>
+                  <th className="px-3 py-2 text-right">CA émis</th>
+                  <th className="px-3 py-2 text-left w-[22%] hidden sm:table-cell">Part</th>
+                  <th className="px-3 py-2 text-right">Moyenne / interv.</th>
+                  <th className="px-3 py-2 text-right">Encaissé</th>
+                  {estAnneeEnCours && <th className="px-3 py-2 text-right">Ce mois</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {parTechnicien.map(t => {
+                  const part = caAnnee > 0 ? (t.emis / caAnnee) * 100 : 0
+                  return (
+                    <tr key={t.key} className="border-t border-slate-100">
+                      <td className={`px-3 py-2 font-semibold whitespace-nowrap ${t.key === 'aucun' ? 'text-slate-500 italic' : 'text-slate-800'}`}>{t.nom}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-600">{t.count}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-bold text-[#0e2a52]">{fmtEUR(t.emis)}</td>
+                      <td className="px-3 py-2 hidden sm:table-cell">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                            <div className="h-full rounded-full bg-[#0e2a52]" style={{ width: `${Math.max(part > 0 ? 2 : 0, part)}%` }} />
+                          </div>
+                          <span className="text-xs tabular-nums text-slate-500 w-10 text-right">{part.toFixed(0)} %</span>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-600">{t.count > 0 ? fmtEUR(t.emis / t.count) : '—'}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-emerald-700">{fmtEUR(t.encaisse)}</td>
+                      {estAnneeEnCours && (
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-600 whitespace-nowrap">
+                          {fmtEUR(t.emisMois)} <span className="text-slate-400 text-xs">({t.countMois})</span>
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {!loading && totalEmis > 0 && (
         <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
